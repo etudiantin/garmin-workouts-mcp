@@ -5,6 +5,11 @@ on: [push, pull_request]
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # lowest: the minimum versions declared in pyproject.toml; latest: what pip resolves today.
+        dependencies: [lowest, latest]
 
     steps:
     - name: Checkout code
@@ -22,8 +27,16 @@ jobs:
     - name: Install dependencies
       run: pip install -r requirements.txt
 
+    - name: Pin the lowest supported versions
+      if: matrix.dependencies == 'lowest'
+      run: pip install "fastmcp==2.14.7" "garth==0.5.21"
+
+    - name: Show resolved versions
+      run: pip list | grep -iE "^(fastmcp|garth) "
+
     - name: Run tests with coverage
       run: make test
 
     - name: Run linting checks
+      if: matrix.dependencies == 'latest'
       run: make lint
