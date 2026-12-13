@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
 # Usage: bash deploy/synology/update.sh [--no-rebuild]
 # Loads NAS_HOST, NAS_USER, NAS_PATH from deploy/synology/.env
+#
+# This NAS has no `git` binary and no SFTP subsystem (scp/rsync fail with
+# "subsystem request failed"). So instead of `git pull` + `scp`, this script:
+#   1. Archives the current committed tree locally (`git archive HEAD`).
+#   2. Streams the tar to the NAS over a plain SSH pipe (`cat | ssh ... "cat >"`).
+#   3. Extracts it in place on the NAS — this only adds/overwrites tracked
+#      files, it never touches .env, garth/, logs/, or .git on the NAS side.
+# If your NAS does have a working git+SFTP setup, plain `git pull`/`scp` is
+# simpler — swap it back in. See "Known Issues" in DEPLOY.md.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 source "${SCRIPT_DIR}/.env"
 
 REBUILD=true
@@ -13,10 +23,23 @@ if [[ "${1:-}" == "--no-rebuild" ]]; then
 fi
 
 echo "→ Pushing local commits..."
-git -C "${SCRIPT_DIR}/../.." push origin main
+git -C "${REPO_ROOT}" push origin main
 
-echo "→ Pulling on NAS (${NAS_HOST})..."
-ssh "${NAS_USER}@${NAS_HOST}" "cd ${NAS_PATH} && git pull"
+echo "→ Archiving current commit (HEAD)..."
+ARCHIVE="$(mktemp -t garmin-workouts-mcp-deploy-XXXXXX.tar)"
+git -C "${REPO_ROOT}" archive --format=tar HEAD -o "${ARCHIVE}"
+trap 'rm -f "${ARCHIVE}"' EXIT
+
+echo "→ Streaming archive to NAS (${NAS_HOST})..."
+cat "${ARCHIVE}" | ssh "${NAS_USER}@${NAS_HOST}" "cat > /tmp/garmin-workouts-mcp-deploy.tar"
+
+echo "→ Extracting on NAS..."
+ssh "${NAS_USER}@${NAS_HOST}" \
+  "cd ${NAS_PATH} && tar -xf /tmp/garmin-workouts-mcp-deploy.tar && rm -f /tmp/garmin-workouts-mcp-deploy.tar"
+
+echo "→ Ensuring persistent volume directories exist (Synology Docker won't auto-create bind mounts)..."
+ssh "${NAS_USER}@${NAS_HOST}" \
+  "mkdir -p ${NAS_PATH}/deploy/synology/garth ${NAS_PATH}/deploy/synology/logs"
 
 if [[ "$REBUILD" == true ]]; then
   echo "→ Rebuilding and restarting container..."

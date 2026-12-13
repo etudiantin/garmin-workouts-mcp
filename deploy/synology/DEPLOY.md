@@ -46,19 +46,46 @@ Generate a token:
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-### 2. Clone repo on NAS
+### 2. Get the repo onto the NAS
+
+If your NAS has a working `git` + SSH/SFTP setup, the simple path is:
 
 ```bash
-# From the NAS via SSH (source from .env for convenience)
 source deploy/synology/.env
-ssh ${NAS_USER}@${NAS_HOST} "git clone ${GITHUB_REPO} ${NAS_PATH} && mkdir -p ${NAS_PATH}/deploy/synology/garth"
+ssh ${NAS_USER}@${NAS_HOST} "git clone ${GITHUB_REPO} ${NAS_PATH} && mkdir -p ${NAS_PATH}/deploy/synology/garth ${NAS_PATH}/deploy/synology/logs"
 ```
+
+**If `git` is not installed on the NAS** (check with `ssh ${NAS_USER}@${NAS_HOST} "which git"` — some
+Synology units genuinely have no `git` binary and no package for it — see "Known Issues" below),
+transfer the repo as a tar archive instead, over a plain SSH pipe (works even if the SFTP
+subsystem is disabled, which also happens on some units):
+
+```bash
+source deploy/synology/.env
+ssh ${NAS_USER}@${NAS_HOST} "mkdir -p ${NAS_PATH}/deploy/synology/garth ${NAS_PATH}/deploy/synology/logs"
+git archive --format=tar HEAD -o /tmp/garmin-workouts-mcp-deploy.tar
+cat /tmp/garmin-workouts-mcp-deploy.tar | ssh ${NAS_USER}@${NAS_HOST} "cat > /tmp/deploy.tar"
+ssh ${NAS_USER}@${NAS_HOST} "cd ${NAS_PATH} && tar -xf /tmp/deploy.tar && rm -f /tmp/deploy.tar"
+rm -f /tmp/garmin-workouts-mcp-deploy.tar
+```
+
+This gives you a working tree at `NAS_PATH` without a `.git` directory. That's fine — `update.sh`
+(see below) uses the same tar-over-SSH method for subsequent updates, so it never needs `git` on
+the NAS side.
 
 ### 3. Copy .env to NAS
 
 ```bash
 source deploy/synology/.env
 scp deploy/synology/.env ${NAS_USER}@${NAS_HOST}:${NAS_PATH}/deploy/synology/.env
+```
+
+If `scp` fails with `subsystem request failed on channel 0` (SFTP disabled — see "Known Issues"),
+use the same SSH-pipe trick instead:
+
+```bash
+source deploy/synology/.env
+cat deploy/synology/.env | ssh ${NAS_USER}@${NAS_HOST} "cat > ${NAS_PATH}/deploy/synology/.env"
 ```
 
 ### 4. First Garmin authentication (if garth tokens are missing)
@@ -138,8 +165,12 @@ The `MCP_URL` value in your `.env` is the exact string to use here.
 bash deploy/synology/update.sh
 ```
 
-This pushes local commits, pulls on the NAS, rebuilds and restarts the container,
-then prints the last 5 log lines. Reads `NAS_HOST`, `NAS_USER`, `NAS_PATH` from `.env`.
+This pushes local commits to `origin main`, then transfers the current commit to the NAS as a
+tar archive over a plain SSH pipe (not `git pull` — see "Known Issues" below), extracts it in
+place at `NAS_PATH` (only adds/overwrites tracked files — never touches `.env`, `garth/`,
+`logs/`, or `.git` on the NAS), ensures the `garth/` and `logs/` bind-mount directories exist,
+rebuilds and restarts the container, then prints the last 5 log lines. Reads `NAS_HOST`,
+`NAS_USER`, `NAS_PATH` from `.env`.
 
 If only `.env` or `docker-compose.yml` changed (no Python code), skip the rebuild:
 
@@ -175,6 +206,10 @@ print('Done.')
 "
 ```
 
+No container restart is needed afterwards: every Garmin call reloads the session from `/garth`
+when it is missing or rejected (HTTP 401). Check with the `garmin_status` tool, which reports
+`connected`, the account display name or the error, and the versions in use.
+
 ### View logs
 
 ```bash
@@ -184,16 +219,41 @@ ssh ${NAS_USER}@${NAS_HOST} "/usr/local/bin/docker logs garmin-workouts-mcp-fork
 
 ---
 
+## Known Issues
+
+These were discovered while deploying the payload-logging feature (2026-07-05) and are specific
+to this NAS's environment, not to the application code:
+
+- **No `git` binary on the NAS.** `which git` returns nothing, and no Synology package or
+  entware/opkg install provides one. `git clone`/`git pull` cannot be run on the NAS itself.
+  `update.sh` works around this by archiving the repo locally (`git archive`) and streaming it
+  over a plain SSH pipe instead — see "Get the repo onto the NAS" above. If you later install a
+  `git` package on the NAS, you can switch `update.sh` back to `git pull` if you prefer.
+- **SFTP subsystem disabled → `scp`/`rsync` fail** with `subsystem request failed on channel 0`.
+  Any file transfer to the NAS must go through a plain SSH pipe (`cat file | ssh host "cat >
+  dest"`) rather than `scp`/`rsync`, until/unless the SFTP subsystem is enabled in the NAS's SSH
+  server config.
+- **Synology's Docker will not auto-create bind-mount host directories.** Unlike some Docker
+  setups, `docker compose up` fails with `Bind mount failed: '<path>' does not exist` if a
+  `volumes:` host path (e.g. `./garth`, `./logs`) doesn't already exist. Always
+  `mkdir -p` the host-side directories before `docker compose up` — `update.sh` does this
+  automatically now.
+
+---
+
 ## Files
 
 ```
 deploy/synology/
 ├── DEPLOY.md            ← this guide
 ├── Dockerfile           ← builds the image (python:3.12-slim, exposes 8001)
-├── docker-compose.yml   ← service definition (loads .env for API_TOKEN)
+├── docker-compose.yml   ← service definition (loads .env for API_TOKEN, mounts garth/ and logs/)
+├── update.sh            ← push + tar-over-SSH deploy + rebuild (see "Known Issues")
 ├── start.py             ← FastMCP HTTP server + BearerAuthMiddleware
 ├── .env                 ← instance-specific secrets (NOT committed)
 ├── .env.example         ← template for .env
 ├── garth/               ← garth OAuth tokens (volume mount, NOT committed)
+├── logs/                ← strength workout payload corpus (volume mount, NOT committed,
+│                           append-only — see GARMIN_STRENGTH_PAYLOAD_LOG_DIR in README)
 └── securisation-mcp-garmin.md  ← security architecture reference
 ```
