@@ -115,6 +115,8 @@ def _load_strength_mappings_from_file(
     return category_mapping, exercise_mapping
 
 
+NO_WEIGHT = -1.0  # Garmin's weightValue for a step without a load
+
 MIN_PERCENT_1RM = 1
 # Garmin stores benchmarkPercentage as a whole number from 0 to 255 (verified live,
 # December 2026): decimals are truncated and 256 or more fails with HTTP 500.
@@ -126,7 +128,7 @@ def build_strength_step(
     exercise_name: str,
     reps: int | None = None,
     duration_seconds: float | None = None,
-    weight_kg: float = -1.0,
+    weight_kg: float | None = None,
     step_type: str = "interval",
     description: str | None = None,
     min_reps: bool = False,
@@ -135,6 +137,7 @@ def build_strength_step(
     """
     Build a strength exercise step in Garmin native format.
 
+    weight_kg is the load in kg; None (or Garmin's -1 marker) means no load.
     min_reps marks the rep count as a minimum ("Reps+" in the Garmin Connect editor).
     percent_1rm sets the load as a percentage of the exercise's 1RM: Garmin stores no
     weight and the watch computes it from the 1RM saved for that exercise.
@@ -151,12 +154,16 @@ def build_strength_step(
     if has_reps == has_duration:
         raise ValueError("Exercise step must define exactly one of reps or durationSeconds.")
 
-    if has_reps and (not isinstance(reps, int) or reps <= 0):
+    if has_reps and not _is_positive_int(reps):
         raise ValueError("reps must be a positive integer.")
     if has_duration and (not isinstance(duration_seconds, (int, float)) or duration_seconds <= 0):
         raise ValueError("durationSeconds must be a positive number.")
     if min_reps and not has_reps:
         raise ValueError("minReps requires reps.")
+    if weight_kg is None or weight_kg == NO_WEIGHT:
+        weight_kg = NO_WEIGHT
+    elif isinstance(weight_kg, bool) or not isinstance(weight_kg, (int, float)) or weight_kg < 0:
+        raise ValueError("weightKg must be a number of kilograms, 0 or more.")
     if percent_1rm is not None:
         if (
             isinstance(percent_1rm, bool)
@@ -223,9 +230,14 @@ def build_rest_step(duration_seconds: float | None = None) -> dict[str, Any]:
         "zoneNumber": None,
         "category": None,
         "exerciseName": None,
-        "weightValue": -1.0,
+        "weightValue": NO_WEIGHT,
         "weightUnit": copy.deepcopy(KILOGRAM_UNIT),
     }
+
+
+def _is_positive_int(value: Any) -> bool:
+    """True for 1, 2, ...; False for booleans, which Python counts as integers."""
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
 def build_repeat_group(
@@ -236,7 +248,7 @@ def build_repeat_group(
     """
     Build a repeat group in Garmin native format.
     """
-    if not isinstance(iterations, int) or iterations <= 0:
+    if not _is_positive_int(iterations):
         raise ValueError("iterations must be a positive integer.")
     if not isinstance(steps, list) or not steps:
         raise ValueError("Repeat steps must be a non-empty list.")
@@ -311,14 +323,14 @@ def _build_simple_step(step: dict[str, Any]) -> dict[str, Any]:
 
     normalized_kind = step_kind.lower()
     if normalized_kind == "exercise":
-        if "weightKg" in step and step.get("percent1RM") is not None:
+        if step.get("weightKg") is not None and step.get("percent1RM") is not None:
             raise ValueError("percent1RM and weightKg are mutually exclusive.")
         return build_strength_step(
             category=step.get("category"),
             exercise_name=step.get("exerciseName"),
             reps=step.get("reps"),
             duration_seconds=step.get("durationSeconds"),
-            weight_kg=step.get("weightKg", -1.0),
+            weight_kg=step.get("weightKg"),
             step_type=step.get("stepType", "interval"),
             description=step.get("description"),
             min_reps=bool(step.get("minReps", False)),
@@ -382,7 +394,7 @@ def _validate_steps_recursive(steps: list[dict[str, Any]], location: str) -> Non
             )
         if step_type == "RepeatGroupDTO":
             iterations = step.get("numberOfIterations")
-            if not isinstance(iterations, int) or iterations <= 0:
+            if not _is_positive_int(iterations):
                 raise ValueError(f"{location}[{index}].numberOfIterations must be a positive integer.")
             child_steps = step.get("workoutSteps")
             if not isinstance(child_steps, list) or not child_steps:

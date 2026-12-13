@@ -67,7 +67,10 @@ def make_payload(workout: dict) -> dict:
     Returns:
         The formatted payload ready to be sent to Garmin
     """
-    step_order = 1
+    if not isinstance(workout.get("name"), str) or not workout["name"].strip():
+        raise ValueError("Workout requires a non-empty 'name'.")
+    if not isinstance(workout.get("steps"), list):
+        raise ValueError("Workout requires a 'steps' list.")
     sport_type = get_sport_type(workout["type"])
     payload = {
         "sportType": sport_type,
@@ -89,9 +92,7 @@ def make_payload(workout: dict) -> dict:
         "workoutSteps": [],
     }
 
-    result = process_steps(workout["steps"], step_order)
-    segment["workoutSteps"] = result["steps"]
-    step_order = result["stepOrder"]
+    segment["workoutSteps"] = process_steps(workout["steps"], step_order=1)["steps"]
 
     payload["workoutSegments"].append(segment)
     payload["estimatedDurationInSecs"] = calculate_estimated_duration(payload["workoutSegments"])
@@ -245,14 +246,17 @@ def process_repeat_step(step: dict, step_order: int) -> dict:
     Returns:
         An object containing the formatted repeat step and updated stepOrder
     """
-    if not isinstance(step.get("numberOfIterations"), int) or step["numberOfIterations"] <= 0:
+    iterations = step.get("numberOfIterations")
+    if not isinstance(iterations, int) or isinstance(iterations, bool) or iterations <= 0:
         raise ValueError("Invalid or missing numberOfIterations for repeat step.")
+    if not isinstance(step.get("steps"), list):
+        raise ValueError("Repeat step requires a 'steps' list.")
 
     repeat_step = {
         "stepId": step_order,
         "stepOrder": step_order,
         "stepType": STEP_TYPE_MAPPING["repeat"],
-        "numberOfIterations": step.get("numberOfIterations", 1),
+        "numberOfIterations": iterations,
         "smartRepeat": False,
         "endCondition": {
             "conditionTypeId": 7,
@@ -281,7 +285,10 @@ def process_target(workout_step: dict, step: dict) -> None:
         workout_step: The workout step object to update
         step: The original step object containing target information
     """
-    target_type_key = step["target"]["type"].lower()
+    raw_type = step["target"].get("type")
+    if not isinstance(raw_type, str):
+        raise ValueError(f"Missing target type for step: {step.get('stepName', 'Unnamed Step')}")
+    target_type_key = raw_type.lower()
     target_type = TARGET_TYPE_MAPPING.get(target_type_key)
 
     if not target_type:
@@ -374,6 +381,8 @@ def convert_value_to_unit(value: float, unit: str) -> float:
         The converted value
     """
     if unit == "min_per_km":
+        if value <= 0:
+            raise ValueError(f"A pace must be a positive number of minutes per km, got {value}.")
         # Convert from min/km to m/s
         # value is in minutes per km, we need meters per second
         # 1 km = 1000m, so if it takes 'value' minutes to run 1000m

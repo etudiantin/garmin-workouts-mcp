@@ -368,3 +368,34 @@ def test_make_payload_structured_easy_run():
     # targetValueOne should be the faster pace (6.37 min/km), targetValueTwo the slower (6.83 min/km)
     assert cooldown_step["targetValueOne"] == pytest.approx(1000 / (6.37 * 60))
     assert cooldown_step["targetValueTwo"] == pytest.approx(1000 / (6.83 * 60))
+
+
+@pytest.mark.parametrize(
+    "workout, message",
+    [
+        ({"type": "running", "steps": []}, "name"),
+        ({"type": "running", "name": "W"}, "steps"),
+        ({"type": "running", "name": "W", "steps": [{"stepType": "repeat", "numberOfIterations": 2}]}, "steps"),
+        (
+            {"type": "running", "name": "W", "steps": [
+                {"stepType": "interval", "stepDuration": 60, "target": {"value": 150}}]},
+            "target type",
+        ),
+    ],
+)
+def test_make_payload_reports_missing_fields_as_value_errors(workout, message):
+    with pytest.raises(ValueError, match=message):
+        make_payload(workout)
+
+
+def test_make_payload_rejects_boolean_iterations():
+    workout = {"type": "running", "name": "W", "steps": [
+        {"stepType": "repeat", "numberOfIterations": True, "steps": [{"stepType": "interval", "stepDuration": 60}]}]}
+    with pytest.raises(ValueError, match="numberOfIterations"):
+        make_payload(workout)
+
+
+@pytest.mark.parametrize("pace", [0, -4.5])
+def test_convert_value_to_unit_rejects_non_positive_pace(pace):
+    with pytest.raises(ValueError, match="pace"):
+        convert_value_to_unit(pace, "min_per_km")

@@ -604,3 +604,41 @@ def test_bundled_whitelist_accepts_cardio_machine_warmups(category, exercise_nam
     )
     prepared = prepare_strength_workout_payload(workout)
     assert prepared["workoutSegments"][0]["workoutSteps"][0]["exerciseName"] == exercise_name
+
+
+def test_simple_step_null_weight_kg_means_no_weight():
+    workout = build_strength_workout_from_simple(_simple_bench_step(weightKg=None))
+    assert workout["workoutSegments"][0]["workoutSteps"][0]["weightValue"] == -1.0
+
+
+def test_simple_step_null_weight_kg_can_go_with_percent_1rm():
+    workout = build_strength_workout_from_simple(_simple_bench_step(weightKg=None, percent1RM=75))
+    assert workout["workoutSegments"][0]["workoutSteps"][0]["benchmarkPercentage"] == 75
+
+
+@pytest.mark.parametrize("bad", [-5, "heavy", True])
+def test_build_strength_step_rejects_invalid_weight_kg(bad):
+    with pytest.raises(ValueError, match="weightKg"):
+        build_strength_step("BENCH_PRESS", "DUMBBELL_BENCH_PRESS", reps=10, weight_kg=bad)
+
+
+def test_build_strength_step_accepts_zero_weight():
+    step = build_strength_step("BENCH_PRESS", "DUMBBELL_BENCH_PRESS", reps=10, weight_kg=0)
+    assert step["weightValue"] == 0.0
+
+
+def test_build_strength_step_rejects_boolean_reps():
+    with pytest.raises(ValueError, match="reps must be a positive integer"):
+        build_strength_step("BENCH_PRESS", "DUMBBELL_BENCH_PRESS", reps=True)
+
+
+def test_build_repeat_group_rejects_boolean_iterations():
+    with pytest.raises(ValueError, match="iterations must be a positive integer"):
+        build_repeat_group(iterations=True, steps=[build_rest_step(60)])
+
+
+def test_validate_strength_root_structure_rejects_boolean_iterations():
+    workout = build_strength_workout_native("W", None, [build_repeat_group(2, [build_rest_step(60)])])
+    workout["workoutSegments"][0]["workoutSteps"][0]["numberOfIterations"] = True
+    with pytest.raises(ValueError, match="numberOfIterations must be a positive integer"):
+        validate_strength_root_structure(workout)
