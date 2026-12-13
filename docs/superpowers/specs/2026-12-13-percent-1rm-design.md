@@ -13,7 +13,7 @@
 `benchmarkKey` equals the step's `exerciseName`.
 
 **Goals**
-- New simple-schema field `percent1RM` on exercise steps (number, 1–100).
+- New simple-schema field `percent1RM` on exercise steps (whole number, 1–255; widened from 1–100 after the live check, see below).
 - Mutually exclusive with `weightKg`.
 - Native step: `weightValue: null`, `benchmarkPercentage`, `benchmarkKey = exerciseName`.
 - Exercise remap on `400 Invalid category` retry also rewrites `benchmarkKey`.

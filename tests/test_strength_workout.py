@@ -541,7 +541,7 @@ def test_build_strength_step_without_percent_has_no_benchmark_keys():
     assert "benchmarkKey" not in step
 
 
-@pytest.mark.parametrize("bad", [0, 101, -5, True, "75"])
+@pytest.mark.parametrize("bad", [0, 256, -5, True, "75", 72.5])
 def test_build_strength_step_rejects_invalid_percent_1rm(bad):
     with pytest.raises(ValueError, match="percent1RM"):
         build_strength_step("BENCH_PRESS", "DUMBBELL_BENCH_PRESS", reps=10, percent_1rm=bad)
@@ -584,3 +584,10 @@ def test_remap_strength_exercises_leaves_steps_without_benchmark_key():
     step = remapped["workoutSegments"][0]["workoutSteps"][0]
     assert step["exerciseName"] == "WEIGHTED_SQUAT"
     assert "benchmarkKey" not in step
+
+
+@pytest.mark.parametrize("percent, expected", [(1, 1), (110, 110), (255, 255), (80.0, 80)])
+def test_build_strength_step_accepts_whole_percent_up_to_255(percent, expected):
+    step = build_strength_step("SQUAT", "SQUAT", reps=5, percent_1rm=percent)
+    assert step["benchmarkPercentage"] == expected
+    assert isinstance(step["benchmarkPercentage"], int)

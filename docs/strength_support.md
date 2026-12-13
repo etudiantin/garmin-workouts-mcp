@@ -110,7 +110,7 @@ Steps:
   - exactly one of `reps` or `durationSeconds`
   - `weightKg` optional, default `-1.0`
   - `minReps` optional (bool): the rep count is a minimum ("Reps+" in Garmin Connect); requires `reps`
-  - `percent1RM` optional (number, 1–100): load as a percentage of the exercise's 1RM; the watch computes the weight from the 1RM saved in Garmin Connect for that exercise. Cannot be combined with `weightKg`
+  - `percent1RM` optional (whole number, 1–255): load as a percentage of the exercise's 1RM; the watch computes the weight from the 1RM saved in Garmin Connect for that exercise. Cannot be combined with `weightKg`
   - `stepType`: `warmup` or `interval` (default `interval`)
 - `rest`
   - `durationSeconds` optional

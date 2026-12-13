@@ -116,7 +116,9 @@ def _load_strength_mappings_from_file(
 
 
 MIN_PERCENT_1RM = 1
-MAX_PERCENT_1RM = 100
+# Garmin stores benchmarkPercentage as a whole number from 0 to 255 (verified live,
+# December 2026): decimals are truncated and 256 or more fails with HTTP 500.
+MAX_PERCENT_1RM = 255
 
 
 def build_strength_step(
@@ -155,12 +157,17 @@ def build_strength_step(
         raise ValueError("durationSeconds must be a positive number.")
     if min_reps and not has_reps:
         raise ValueError("minReps requires reps.")
-    if percent_1rm is not None and (
-        isinstance(percent_1rm, bool)
-        or not isinstance(percent_1rm, (int, float))
-        or not MIN_PERCENT_1RM <= percent_1rm <= MAX_PERCENT_1RM
-    ):
-        raise ValueError(f"percent1RM must be a number between {MIN_PERCENT_1RM} and {MAX_PERCENT_1RM}.")
+    if percent_1rm is not None:
+        if (
+            isinstance(percent_1rm, bool)
+            or not isinstance(percent_1rm, (int, float))
+            or percent_1rm != int(percent_1rm)
+            or not MIN_PERCENT_1RM <= percent_1rm <= MAX_PERCENT_1RM
+        ):
+            raise ValueError(
+                f"percent1RM must be a whole number between {MIN_PERCENT_1RM} and {MAX_PERCENT_1RM}."
+            )
+        percent_1rm = int(percent_1rm)
 
     condition_key = "reps" if has_reps else "time"
     condition_value = float(reps) if has_reps else float(duration_seconds)
