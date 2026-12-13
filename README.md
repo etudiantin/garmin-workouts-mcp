@@ -243,6 +243,20 @@ delete_workout("workout_id_here")
 
 `garmin_status()` tells whether the saved Garmin session works (`connected`, account display name or the error), where tokens are read from (`GARTH_HOME`) and the versions in use. If the session is missing or revoked, every tool reloads it from `GARTH_HOME` before failing, so a running server recovers as soon as valid tokens are put back, without a restart.
 
+### Coach training log
+
+A SQLite file (`COACH_DB_PATH`, default `~/.garmin-workouts-mcp/coach.db`) lets a coaching
+assistant keep its strategy and the lifting history between conversations:
+
+- `coach_context()`: current strategy sections, latest journal entries, latest sessions, and the best set of each recent exercise. Call it at the start of a conversation.
+- `coach_update_strategy(section, content, reason)`: save a new version of a section (`cycle`, `programme`, `contraintes`, ...); older versions are kept.
+- `coach_log(kind, text, date?, activity_id?, data?)`: journal entry (`ressenti`, `douleur`, `decision`, `reevaluation`, `note`), with structured values such as pain scores.
+- `coach_sync_garmin(since?)`: import strength sessions done on Garmin with every set (reps, weight in kg); already imported sessions are skipped.
+- `coach_exercise_history(exercise_name, limit?)`: sets of one exercise, session by session.
+- `coach_query(sql)`: one read-only SELECT for analyses.
+
+`upload_strength_workout` also records each workout it sends in the log.
+
 ### List Workouts
 
 ```
@@ -356,6 +370,7 @@ The `list_activities` tool supports filtering by the following activity types:
 - `GARMIN_EMAIL`: Your Garmin Connect email address (optional)
 - `GARMIN_PASSWORD`: Your Garmin Connect password (optional)
 - `GARTH_HOME`: Custom location for Garmin credentials (optional, defaults to `~/.garth`)
+- `COACH_DB_PATH`: Training log SQLite file used by the `coach_*` tools (optional, defaults to `~/.garmin-workouts-mcp/coach.db`)
 - `GARMIN_STRENGTH_EXERCISES_CSV`: Path to a custom Garmin exercises CSV for strict `(category, exerciseName)` validation (optional — the bundled `garmin_exercises_keys_en_fr.csv` is used by default, no file required)
 - `GARMIN_STRENGTH_CATEGORY_MAPPING`: Override category remaps (`SOURCE:TARGET,SOURCE2:TARGET2`)
 - `GARMIN_STRENGTH_EXERCISE_MAPPING`: Override exercise remaps (`CATEGORY/EXERCISE:TARGET,...`)

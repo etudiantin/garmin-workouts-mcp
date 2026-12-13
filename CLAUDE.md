@@ -52,6 +52,10 @@ This is a **FastMCP server** that bridges an MCP client (e.g. Claude Desktop) to
 
 `garmin_workouts_mcp/config/strength_mapping.json` — versioned remaps used when the write API rejects a fine-grained category that the read API returns. Override via `GARMIN_STRENGTH_MAPPING_FILE` (path to a custom JSON file) or inline with `GARMIN_STRENGTH_CATEGORY_MAPPING` / `GARMIN_STRENGTH_EXERCISE_MAPPING` (comma-separated `SOURCE:TARGET` pairs).
 
+### Coach training log
+
+`garmin_workouts_mcp/training_log.py` — SQLite log (`COACH_DB_PATH`, default `~/.garmin-workouts-mcp/coach.db`; `/data/coach.db` on the NAS) behind the `coach_*` tools: versioned strategy sections, journal, Garmin sessions and their sets (imported from `/activity-service/activity/{id}/exerciseSets`, weights converted from grams to kg), and workouts sent by `upload_strength_workout`. `tests/conftest.py` points `COACH_DB_PATH` at a temp file for every test.
+
 ### Remap retry flow
 
 1. Build payload → validate → upload.
@@ -63,6 +67,7 @@ This is a **FastMCP server** that bridges an MCP client (e.g. Claude Desktop) to
 | Variable | Purpose |
 |---|---|
 | `GARTH_HOME` | Override garth token cache directory |
+| `COACH_DB_PATH` | Training log SQLite file for the `coach_*` tools |
 | `GARMIN_STRENGTH_EXERCISES_CSV` | Path to a custom exercise whitelist CSV |
 | `GARMIN_STRENGTH_MAPPING_FILE` | Path to a custom remap JSON file |
 | `GARMIN_STRENGTH_CATEGORY_MAPPING` | Inline category remaps: `SOURCE:TARGET,...` |

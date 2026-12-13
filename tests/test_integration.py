@@ -33,7 +33,13 @@ class TestMCPIntegration:
             "upload_strength_workout",
             "search_exercises",
             "garmin_status",
-            "generate_workout_data_prompt"
+            "generate_workout_data_prompt",
+            "coach_context",
+            "coach_update_strategy",
+            "coach_log",
+            "coach_sync_garmin",
+            "coach_exercise_history",
+            "coach_query",
         }
 
         # Assert exact match of tools (no missing, no unexpected)

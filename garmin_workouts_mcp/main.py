@@ -1,6 +1,7 @@
 from fastmcp import FastMCP
 import sys
 import logging
+from contextlib import closing
 from datetime import datetime
 from .garmin_workout import make_payload
 from .strength_workout import (
@@ -10,6 +11,7 @@ from .strength_workout import (
 from .strength_upload_service import LIST_WORKOUTS_PARAMS, upload_strength_workout_payload
 from .payload_logger import extract_workout_name, log_payload
 from . import garmin_client
+from . import training_log
 from .exercise_search import load_exercise_index, search_exercises as _search_exercises
 
 LIST_WORKOUTS_ENDPOINT = "/workout-service/workouts"
@@ -427,7 +429,7 @@ def upload_strength_workout(
     payload = prepare_strength_workout_payload(workout_data)
     logger.info("Strength workout payload to be sent to Garmin Connect: %s", payload)
 
-    return upload_strength_workout_payload(
+    result = upload_strength_workout_payload(
         payload,
         replace_existing=replace_existing,
         name_match_mode=name_match_mode,
@@ -435,6 +437,113 @@ def upload_strength_workout(
         format_error=_format_garth_error,
         logger=logger,
     )
+    _record_planned_workout(result, payload)
+    return result
+
+
+def _record_planned_workout(result: dict, payload: dict) -> None:
+    """Keep the sent workout in the training log; a log failure never fails the upload."""
+    workout_id = result.get("workoutId") if isinstance(result, dict) else None
+    if not workout_id:
+        return
+    try:
+        with closing(training_log.connect()) as conn:
+            training_log.record_planned(conn, workout_id, payload.get("workoutName"), payload)
+    except Exception as error:
+        logger.warning("Could not record workout %s in the training log: %s", workout_id, error)
+
+
+@mcp.tool
+def coach_context() -> dict:
+    """
+    Read the coach's training log: call this at the start of every coaching conversation.
+
+    Returns the current strategy sections (cycle, programme, contraintes, progression, ...), the
+    latest journal entries (felt effort, pain scores, decisions), the latest sessions done on
+    Garmin, and for each recent exercise its best set over its last 3 sessions (weights in kg).
+    last_sync tells when Garmin sessions were last imported: run coach_sync_garmin if it is old.
+    """
+    with closing(training_log.connect()) as conn:
+        return training_log.get_context(conn)
+
+
+@mcp.tool
+def coach_update_strategy(section: str, content: str, reason: str) -> dict:
+    """
+    Save a new version of one section of the coach's strategy (older versions are kept).
+
+    Args:
+        section: e.g. "objectifs", "cycle" (name, start date, phase, week), "programme" (prescribed
+            sessions), "contraintes" (shoulder stage, ceilings), "progression" (next load jumps), "notes".
+        content: the full new text of the section (markdown), not a diff.
+        reason: why it changes (decision, reassessment, Pierre's request).
+    """
+    with closing(training_log.connect()) as conn:
+        return training_log.update_strategy(conn, section, content, reason)
+
+
+@mcp.tool
+def coach_log(
+    kind: str,
+    text: str,
+    date: str = None,
+    activity_id: int = None,
+    data: dict = None,
+) -> dict:
+    """
+    Add a dated entry to the training journal.
+
+    Args:
+        kind: "ressenti" (after a session), "douleur", "decision", "reevaluation" or "note".
+        text: what happened or was decided, and why.
+        date: YYYY-MM-DD, default today.
+        activity_id: the Garmin activity it refers to, if any (see coach_context recent_sessions).
+        data: structured values, e.g. {"eva": {"epaule_g": 1}, "rir": {"BARBELL_BENCH_PRESS": 2}, "fatigue": 3}.
+    """
+    with closing(training_log.connect()) as conn:
+        return training_log.add_journal(conn, kind, text, date=date, activity_id=activity_id, data=data)
+
+
+@mcp.tool
+def coach_sync_garmin(since: str = None) -> dict:
+    """
+    Import strength sessions done on Garmin into the training log, with every set (reps, weight in kg).
+
+    Sessions already imported are skipped, so it is safe to call after each session.
+
+    Args:
+        since: YYYY-MM-DD; stop at older sessions. Default: go back until the list ends.
+    """
+    with closing(training_log.connect()) as conn:
+        return training_log.sync_activities(conn, garmin_client.connectapi, since=since)
+
+
+@mcp.tool
+def coach_exercise_history(exercise_name: str, limit: int = 10) -> dict:
+    """
+    Sets done on one exercise, session by session, newest first (weights in kg).
+
+    Args:
+        exercise_name: Garmin exerciseName, e.g. "BARBELL_BENCH_PRESS".
+        limit: number of sessions (default 10).
+    """
+    with closing(training_log.connect()) as conn:
+        return {"exercise_name": exercise_name, "history": training_log.exercise_history(conn, exercise_name, limit)}
+
+
+@mcp.tool
+def coach_query(sql: str) -> dict:
+    """
+    Run one read-only SELECT on the training log, for analyses (weekly volume, push/pull ratio, ...).
+
+    Tables: strategy(section, content, reason, updated_at), journal(date, kind, text, data JSON,
+    activity_id), sessions(activity_id, workout_id, name, date, start_time, duration_s, avg_hr, max_hr),
+    sets(activity_id, set_index, category, exercise_name, reps, weight_kg, duration_s, step_index),
+    planned(workout_id, name, uploaded_at, payload JSON). At most 500 rows.
+    """
+    with closing(training_log.connect()):
+        pass  # make sure the file and tables exist before opening it read-only
+    return training_log.read_only_query(None, sql)
 
 @mcp.tool
 def get_calendar(year: int, month: int, day: int = None, start: int = 1) -> dict:

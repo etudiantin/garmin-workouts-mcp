@@ -1559,3 +1559,79 @@ class TestGarminSession:
         assert status["connected"] is True
         assert status["displayName"] == "pierre"
         mock_connectapi.assert_called_once_with("/userprofile-service/socialProfile")
+
+
+class TestCoachTools:
+    """The training-log tools write to COACH_DB_PATH (a temporary file, see conftest.py)."""
+
+    def test_strategy_and_journal_round_trip_through_context(self):
+        import garmin_workouts_mcp.main as main_module
+
+        _tool_fn(main_module.coach_update_strategy)("cycle", "FULL BODY S9 - intensive", "fin de S8")
+        _tool_fn(main_module.coach_log)("ressenti", "RAS", date="2026-12-12", data={"eva": {"epaule_g": 0}})
+
+        context = _tool_fn(main_module.coach_context)()
+
+        assert context["strategy"]["cycle"]["content"] == "FULL BODY S9 - intensive"
+        assert context["journal"][0]["data"] == {"eva": {"epaule_g": 0}}
+
+    @patch("garmin_workouts_mcp.garmin_client.garth.connectapi")
+    def test_sync_then_exercise_history(self, mock_connectapi):
+        import garmin_workouts_mcp.main as main_module
+
+        activity = {
+            "activityId": 7,
+            "activityName": "FULL BODY S8 - C",
+            "startTimeLocal": "2026-12-12 11:02:09",
+            "activityType": {"typeKey": "strength_training"},
+        }
+        exercise_set = {
+            "setType": "ACTIVE",
+            "exercises": [{"category": "ROW", "name": "FACE_PULL"}],
+            "repetitionCount": 15,
+            "weight": 12500.0,
+        }
+        mock_connectapi.side_effect = [[activity], {"exerciseSets": [exercise_set]}]
+
+        result = _tool_fn(main_module.coach_sync_garmin)()
+        history = _tool_fn(main_module.coach_exercise_history)("FACE_PULL")
+
+        assert result["imported"] == 1
+        assert history["history"][0]["sets"] == [{"reps": 15, "weight_kg": 12.5}]
+
+    def test_coach_query_reads_and_refuses_writes(self):
+        import garmin_workouts_mcp.main as main_module
+
+        _tool_fn(main_module.coach_log)("note", "x", date="2026-12-01")
+        query = _tool_fn(main_module.coach_query)
+
+        assert query("SELECT kind FROM journal")["rows"] == [["note"]]
+        with pytest.raises(ValueError, match="SELECT"):
+            query("DELETE FROM journal")
+
+    @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
+    @patch("garmin_workouts_mcp.garmin_client.garth.connectapi")
+    def test_upload_strength_workout_records_planned_workout(self, mock_connectapi, mock_prepare):
+        import garmin_workouts_mcp.main as main_module
+
+        payload = _native_strength_workout_payload()
+        mock_prepare.return_value = payload
+        mock_connectapi.return_value = {"workoutId": "strength_123"}
+
+        _tool_fn(main_module.upload_strength_workout)(payload)
+
+        rows = _tool_fn(main_module.coach_query)("SELECT workout_id, name FROM planned")["rows"]
+        assert rows == [["strength_123", "Strength Test"]]
+
+    @patch("garmin_workouts_mcp.main.training_log.record_planned", side_effect=OSError("disk full"))
+    @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
+    @patch("garmin_workouts_mcp.garmin_client.garth.connectapi")
+    def test_upload_strength_workout_succeeds_when_log_fails(self, mock_connectapi, mock_prepare, _record):
+        import garmin_workouts_mcp.main as main_module
+
+        mock_prepare.return_value = _native_strength_workout_payload()
+        mock_connectapi.return_value = {"workoutId": "strength_123"}
+
+        result = _tool_fn(main_module.upload_strength_workout)(_native_strength_workout_payload())
+
+        assert result == {"workoutId": "strength_123"}

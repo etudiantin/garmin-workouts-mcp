@@ -15,7 +15,8 @@ Synology Reverse Proxy  (SSL termination, DSM Application Portal)
     ↓ HTTP  localhost:8001
 garmin-workouts-mcp-fork  (Docker container)
     ├── start.py           FastMCP HTTP + BearerAuthMiddleware
-    └── /garth             garth OAuth tokens (volume)
+    ├── /garth             garth OAuth tokens (volume)
+    └── /data/coach.db     coach training log, SQLite (volume deploy/synology/data)
 ```
 
 ---
@@ -168,7 +169,8 @@ bash deploy/synology/update.sh
 This pushes local commits to `origin main`, then transfers the current commit to the NAS as a
 tar archive over a plain SSH pipe (not `git pull` — see "Known Issues" below), extracts it in
 place at `NAS_PATH` (only adds/overwrites tracked files — never touches `.env`, `garth/`,
-`logs/`, or `.git` on the NAS), ensures the `garth/` and `logs/` bind-mount directories exist,
+`logs/`, `data/` or `.git` on the NAS), ensures the `garth/`, `logs/` and `data/` bind-mount
+directories exist,
 rebuilds and restarts the container, then prints the last 5 log lines. Reads `NAS_HOST`,
 `NAS_USER`, `NAS_PATH` and `NAS_PORT` (SSH port, default 22) from `.env`.
 
@@ -176,6 +178,19 @@ If only `.env` or `docker-compose.yml` changed (no Python code), skip the rebuil
 
 ```bash
 bash deploy/synology/update.sh --no-rebuild
+```
+
+### Training log (coach database)
+
+The `coach_*` tools keep the coach's strategy, journal and every imported Garmin set in one
+SQLite file, `deploy/synology/data/coach.db` on the NAS (`/data/coach.db` in the container). It
+survives rebuilds and is never touched by `update.sh`. Back up the `deploy/synology/data` folder
+with Hyper Backup. The first full import of Garmin history can take a minute or more, longer than
+a Claude client may wait for one tool call; run it once in the container:
+
+```bash
+ssh ${NAS_USER}@${NAS_HOST} "/usr/local/bin/docker exec garmin-workouts-mcp-fork python -c \
+  'from garmin_workouts_mcp import garmin_client, training_log as t; print(t.sync_activities(t.connect(), garmin_client.connectapi)[\"imported\"])'"
 ```
 
 ### Rotate the Bearer token

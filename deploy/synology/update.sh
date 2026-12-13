@@ -7,7 +7,7 @@
 #   1. Archives the current committed tree locally (`git archive HEAD`).
 #   2. Streams the tar to the NAS over a plain SSH pipe (`cat | ssh ... "cat >"`).
 #   3. Extracts it in place on the NAS — this only adds/overwrites tracked
-#      files, it never touches .env, garth/, logs/, or .git on the NAS side.
+#      files, it never touches .env, garth/, logs/, data/ or .git on the NAS side.
 # If your NAS does have a working git+SFTP setup, plain `git pull`/`scp` is
 # simpler — swap it back in. See "Known Issues" in DEPLOY.md.
 
@@ -40,7 +40,7 @@ ssh -p "${SSH_PORT}" "${NAS_USER}@${NAS_HOST}" \
 
 echo "→ Ensuring persistent volume directories exist (Synology Docker won't auto-create bind mounts)..."
 ssh -p "${SSH_PORT}" "${NAS_USER}@${NAS_HOST}" \
-  "mkdir -p ${NAS_PATH}/deploy/synology/garth ${NAS_PATH}/deploy/synology/logs"
+  "mkdir -p ${NAS_PATH}/deploy/synology/garth ${NAS_PATH}/deploy/synology/logs ${NAS_PATH}/deploy/synology/data"
 
 if [[ "$REBUILD" == true ]]; then
   echo "→ Rebuilding and restarting container..."
