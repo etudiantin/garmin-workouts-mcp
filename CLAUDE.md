@@ -42,7 +42,11 @@ This is a **FastMCP server** that bridges an MCP client (e.g. Claude Desktop) to
 
 ### Exercise validation
 
-`garmin_workouts_mcp/data/garmin_exercises_keys_en_fr.csv` — whitelist of 1,636 exercises (API-validated) as `(category, exerciseName)` pairs. Strength workouts are validated against this before upload.
+`garmin_workouts_mcp/data/garmin_exercises_keys_en_fr.csv` — whitelist of 1,661 exercises (API-validated) as `(category, exerciseName)` pairs. Strength workouts are validated against this before upload. Garmin's write API silently stores an unknown `exerciseName` as `""` (HTTP 200), so this whitelist is the guard, and `upload_strength_workout` also reads the saved workout back and reports `droppedExercises`.
+
+`garmin_workouts_mcp/exercise_search.py` — backs the `search_exercises` tool: searches the CSV by English/French name, category, muscle and equipment. Muscles and equipment come from `data/garmin_exercise_metadata.json`, a snapshot of Garmin's web catalog (refresh with `python -m garmin_workouts_mcp.exercise_catalog snapshot`).
+
+`garmin_workouts_mcp/exercise_catalog.py` — maintenance CLI: `python -m garmin_workouts_mcp.exercise_catalog probe [--apply]` finds exercises in Garmin's web catalog that the CSV lacks, tests them with a temporary workout (create, read back, delete) and adds the kept ones to the CSV.
 
 `garmin_workouts_mcp/config/strength_mapping.json` — versioned remaps used when the write API rejects a fine-grained category that the read API returns. Override via `GARMIN_STRENGTH_MAPPING_FILE` (path to a custom JSON file) or inline with `GARMIN_STRENGTH_CATEGORY_MAPPING` / `GARMIN_STRENGTH_EXERCISE_MAPPING` (comma-separated `SOURCE:TARGET` pairs).
 

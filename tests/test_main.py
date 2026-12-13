@@ -1,6 +1,11 @@
 import json
 import pytest
-from unittest.mock import patch
+from unittest.mock import call, patch
+
+
+def _tool_fn(tool):
+    """Return the plain function behind an @mcp.tool (fastmcp 2 wraps it, fastmcp 3 does not)."""
+    return getattr(tool, "fn", tool)
 
 
 def _native_strength_workout_payload():
@@ -62,7 +67,7 @@ class TestListWorkouts:
         """Test successful retrieval of workouts."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_workouts_func = main_module.list_workouts.fn
+        list_workouts_func = _tool_fn(main_module.list_workouts)
 
         # Arrange
         expected_workouts = [
@@ -85,7 +90,10 @@ class TestListWorkouts:
         result = list_workouts_func()
 
         # Assert
-        mock_connectapi.assert_called_once_with("/workout-service/workouts")
+        mock_connectapi.assert_called_once_with(
+            "/workout-service/workouts",
+            params={"start": 1, "limit": 9999, "myWorkoutsOnly": True},
+        )
         assert result == {"workouts": expected_workouts}
         assert len(result["workouts"]) == 2
         assert result["workouts"][0]["workoutName"] == "Easy Run"
@@ -96,7 +104,7 @@ class TestListWorkouts:
         """Test when no workouts are returned."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_workouts_func = main_module.list_workouts.fn
+        list_workouts_func = _tool_fn(main_module.list_workouts)
 
         # Arrange
         mock_connectapi.return_value = []
@@ -105,7 +113,10 @@ class TestListWorkouts:
         result = list_workouts_func()
 
         # Assert
-        mock_connectapi.assert_called_once_with("/workout-service/workouts")
+        mock_connectapi.assert_called_once_with(
+            "/workout-service/workouts",
+            params={"start": 1, "limit": 9999, "myWorkoutsOnly": True},
+        )
         assert result == {"workouts": []}
         assert len(result["workouts"]) == 0
 
@@ -114,7 +125,7 @@ class TestListWorkouts:
         """Test when the Garmin API raises an exception."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_workouts_func = main_module.list_workouts.fn
+        list_workouts_func = _tool_fn(main_module.list_workouts)
 
         # Arrange
         mock_connectapi.side_effect = Exception("API connection failed")
@@ -123,14 +134,17 @@ class TestListWorkouts:
         with pytest.raises(Exception, match="API connection failed"):
             list_workouts_func()
 
-        mock_connectapi.assert_called_once_with("/workout-service/workouts")
+        mock_connectapi.assert_called_once_with(
+            "/workout-service/workouts",
+            params={"start": 1, "limit": 9999, "myWorkoutsOnly": True},
+        )
 
     @patch('garmin_workouts_mcp.main.garth.connectapi')
     def test_list_workouts_none_response(self, mock_connectapi):
         """Test when the API returns None."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_workouts_func = main_module.list_workouts.fn
+        list_workouts_func = _tool_fn(main_module.list_workouts)
 
         # Arrange
         mock_connectapi.return_value = None
@@ -139,7 +153,10 @@ class TestListWorkouts:
         result = list_workouts_func()
 
         # Assert
-        mock_connectapi.assert_called_once_with("/workout-service/workouts")
+        mock_connectapi.assert_called_once_with(
+            "/workout-service/workouts",
+            params={"start": 1, "limit": 9999, "myWorkoutsOnly": True},
+        )
         assert result == {"workouts": None}
 
 
@@ -151,7 +168,7 @@ class TestGetWorkout:
         """Test successful retrieval of a specific workout."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_workout_func = main_module.get_workout.fn
+        get_workout_func = _tool_fn(main_module.get_workout)
 
         # Arrange
         workout_id = "12345"
@@ -175,7 +192,7 @@ class TestGetWorkout:
         """Test get_workout when the workout is not found."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_workout_func = main_module.get_workout.fn
+        get_workout_func = _tool_fn(main_module.get_workout)
 
         # Arrange
         workout_id = "non_existent_id"
@@ -193,7 +210,7 @@ class TestGetWorkout:
         """Test get_workout when the API call fails."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_workout_func = main_module.get_workout.fn
+        get_workout_func = _tool_fn(main_module.get_workout)
 
         # Arrange
         workout_id = "12345"
@@ -212,7 +229,7 @@ class TestScheduleWorkout:
         """Test successful workout scheduling."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        schedule_workout_func = main_module.schedule_workout.fn
+        schedule_workout_func = _tool_fn(main_module.schedule_workout)
 
         # Arrange
         workout_id = "12345"
@@ -235,7 +252,7 @@ class TestScheduleWorkout:
         """Test schedule_workout with invalid date format."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        schedule_workout_func = main_module.schedule_workout.fn
+        schedule_workout_func = _tool_fn(main_module.schedule_workout)
 
         with pytest.raises(ValueError, match=r"Date must be in ISO format \(YYYY-MM-DD\)"):
             schedule_workout_func("123", "01/15/2024")
@@ -245,7 +262,7 @@ class TestScheduleWorkout:
         """Test schedule_workout when the API call fails."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        schedule_workout_func = main_module.schedule_workout.fn
+        schedule_workout_func = _tool_fn(main_module.schedule_workout)
 
         # Arrange
         workout_id = "12345"
@@ -255,6 +272,60 @@ class TestScheduleWorkout:
         # Act & Assert
         with pytest.raises(Exception, match="API Error"):
             schedule_workout_func(workout_id, date)
+
+
+class TestListScheduledWorkouts:
+    """Test cases for the list_scheduled_workouts tool."""
+
+    @patch('garmin_workouts_mcp.main.garth.connectapi')
+    def test_list_scheduled_workouts_queries_period(self, mock_connectapi):
+        import garmin_workouts_mcp.main as main_module
+        func = _tool_fn(main_module.list_scheduled_workouts)
+        scheduled = [{"workoutScheduleId": 1, "workoutId": 42, "date": "2026-12-14"}]
+        mock_connectapi.return_value = scheduled
+
+        result = func("2026-12-01", "2026-12-31")
+
+        mock_connectapi.assert_called_once_with(
+            "/workout-service/schedule/workoutScheduleByPeriod",
+            params={"startDate": "2026-12-01", "endDate": "2026-12-31"},
+        )
+        assert result == {"scheduledWorkouts": scheduled}
+
+    def test_list_scheduled_workouts_rejects_bad_date(self):
+        import garmin_workouts_mcp.main as main_module
+        func = _tool_fn(main_module.list_scheduled_workouts)
+
+        with pytest.raises(ValueError, match=r"YYYY-MM-DD"):
+            func("01/12/2026", "2026-12-31")
+
+    def test_list_scheduled_workouts_rejects_inverted_period(self):
+        import garmin_workouts_mcp.main as main_module
+        func = _tool_fn(main_module.list_scheduled_workouts)
+
+        with pytest.raises(ValueError, match="start_date must be on or before end_date"):
+            func("2026-12-31", "2026-12-01")
+
+
+class TestUnscheduleWorkout:
+    """Test cases for the unschedule_workout tool."""
+
+    @patch('garmin_workouts_mcp.main.garth.connectapi')
+    def test_unschedule_workout_success(self, mock_connectapi):
+        import garmin_workouts_mcp.main as main_module
+        func = _tool_fn(main_module.unschedule_workout)
+        mock_connectapi.return_value = None
+
+        assert func("987") is True
+        mock_connectapi.assert_called_once_with("/workout-service/schedule/987", method="DELETE")
+
+    @patch('garmin_workouts_mcp.main.garth.connectapi')
+    def test_unschedule_workout_api_error(self, mock_connectapi):
+        import garmin_workouts_mcp.main as main_module
+        func = _tool_fn(main_module.unschedule_workout)
+        mock_connectapi.side_effect = Exception("API error")
+
+        assert func("987") is False
 
 
 
@@ -267,7 +338,7 @@ class TestDeleteWorkout:
         """Test successful workout deletion."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        delete_workout_func = main_module.delete_workout.fn
+        delete_workout_func = _tool_fn(main_module.delete_workout)
 
         # Arrange
         workout_id = "12345"
@@ -288,7 +359,7 @@ class TestDeleteWorkout:
         """Test delete_workout when API raises an exception."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        delete_workout_func = main_module.delete_workout.fn
+        delete_workout_func = _tool_fn(main_module.delete_workout)
 
         # Arrange
         workout_id = "12345"
@@ -313,7 +384,7 @@ class TestGetActivity:
         """Test successful retrieval of a specific activity."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_activity_func = main_module.get_activity.fn
+        get_activity_func = _tool_fn(main_module.get_activity)
 
         # Arrange
         activity_id = "12345678901"
@@ -340,7 +411,7 @@ class TestGetActivity:
         """Test get_activity when the activity is not found."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_activity_func = main_module.get_activity.fn
+        get_activity_func = _tool_fn(main_module.get_activity)
 
         # Arrange
         activity_id = "non_existent_id"
@@ -358,7 +429,7 @@ class TestGetActivity:
         """Test get_activity when the API call fails."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_activity_func = main_module.get_activity.fn
+        get_activity_func = _tool_fn(main_module.get_activity)
 
         # Arrange
         activity_id = "12345678901"
@@ -379,7 +450,7 @@ class TestListActivities:
         """Test listing activities with default parameters."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_activities_func = main_module.list_activities.fn
+        list_activities_func = _tool_fn(main_module.list_activities)
 
         # Arrange
         expected_activities = [
@@ -417,7 +488,7 @@ class TestListActivities:
         """Test listing activities with custom pagination parameters."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_activities_func = main_module.list_activities.fn
+        list_activities_func = _tool_fn(main_module.list_activities)
 
         # Arrange
         expected_activities = []
@@ -439,7 +510,7 @@ class TestListActivities:
         """Test listing activities filtered by activity type."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_activities_func = main_module.list_activities.fn
+        list_activities_func = _tool_fn(main_module.list_activities)
 
         # Arrange
         expected_activities = [
@@ -467,7 +538,7 @@ class TestListActivities:
         """Test listing activities filtered by search term."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_activities_func = main_module.list_activities.fn
+        list_activities_func = _tool_fn(main_module.list_activities)
 
         # Arrange
         expected_activities = [
@@ -495,7 +566,7 @@ class TestListActivities:
         """Test listing activities with all filters applied."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_activities_func = main_module.list_activities.fn
+        list_activities_func = _tool_fn(main_module.list_activities)
 
         # Arrange
         expected_activities = []
@@ -522,7 +593,7 @@ class TestListActivities:
         """Test listing activities when no activities are found."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_activities_func = main_module.list_activities.fn
+        list_activities_func = _tool_fn(main_module.list_activities)
 
         # Arrange
         mock_connectapi.return_value = []
@@ -543,7 +614,7 @@ class TestListActivities:
         """Test list_activities when the API call fails."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        list_activities_func = main_module.list_activities.fn
+        list_activities_func = _tool_fn(main_module.list_activities)
 
         # Arrange
         mock_connectapi.side_effect = Exception("API connection failed")
@@ -567,7 +638,7 @@ class TestGetActivityWeather:
         """Test successful retrieval of activity weather data."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_activity_weather_func = main_module.get_activity_weather.fn
+        get_activity_weather_func = _tool_fn(main_module.get_activity_weather)
 
         # Arrange
         activity_id = "12345678901"
@@ -596,7 +667,7 @@ class TestGetActivityWeather:
         """Test get_activity_weather when no weather data is available."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_activity_weather_func = main_module.get_activity_weather.fn
+        get_activity_weather_func = _tool_fn(main_module.get_activity_weather)
 
         # Arrange
         activity_id = "12345678901"
@@ -614,7 +685,7 @@ class TestGetActivityWeather:
         """Test get_activity_weather when the API call fails."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_activity_weather_func = main_module.get_activity_weather.fn
+        get_activity_weather_func = _tool_fn(main_module.get_activity_weather)
 
         # Arrange
         activity_id = "12345678901"
@@ -631,7 +702,7 @@ class TestGetActivityWeather:
         """Test get_activity_weather when API returns empty response."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_activity_weather_func = main_module.get_activity_weather.fn
+        get_activity_weather_func = _tool_fn(main_module.get_activity_weather)
 
         # Arrange
         activity_id = "12345678901"
@@ -652,7 +723,7 @@ class TestGenerateWorkoutDataPrompt:
         """Test successful prompt generation."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        generate_workout_data_prompt_func = main_module.generate_workout_data_prompt.fn
+        generate_workout_data_prompt_func = _tool_fn(main_module.generate_workout_data_prompt)
 
         # Arrange
         description = "30 minute easy run"
@@ -677,7 +748,7 @@ class TestUploadWorkout:
         """Test successful workout upload."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        upload_workout_func = main_module.upload_workout.fn
+        upload_workout_func = _tool_fn(main_module.upload_workout)
 
         # Arrange
         workout_data = {
@@ -707,7 +778,7 @@ class TestUploadWorkout:
         """Test upload_workout when no workout ID is returned."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        upload_workout_func = main_module.upload_workout.fn
+        upload_workout_func = _tool_fn(main_module.upload_workout)
 
         # Arrange
         workout_data = {"name": "Test Workout", "type": "running", "steps": []}
@@ -721,7 +792,7 @@ class TestUploadWorkout:
     def test_upload_workout_rejects_native_payload_with_guidance(self):
         import garmin_workouts_mcp.main as main_module
 
-        upload_workout_func = main_module.upload_workout.fn
+        upload_workout_func = _tool_fn(main_module.upload_workout)
         native_workout = _native_strength_workout_payload()
 
         with pytest.raises(ValueError, match="use upload_strength_workout"):
@@ -740,7 +811,7 @@ class TestStrengthWorkoutTools:
     def test_build_strength_workout_simple_success(self, mock_build_simple, mock_prepare):
         import garmin_workouts_mcp.main as main_module
 
-        build_strength_workout_func = main_module.build_strength_workout.fn
+        build_strength_workout_func = _tool_fn(main_module.build_strength_workout)
         simple_input = {"name": "Simple", "steps": [{"type": "rest", "durationSeconds": 30}]}
         native_payload = _native_strength_workout_payload()
         normalized_payload = _native_strength_workout_payload()
@@ -758,7 +829,7 @@ class TestStrengthWorkoutTools:
     def test_build_strength_workout_native_success(self, mock_prepare):
         import garmin_workouts_mcp.main as main_module
 
-        build_strength_workout_func = main_module.build_strength_workout.fn
+        build_strength_workout_func = _tool_fn(main_module.build_strength_workout)
         native_input = _native_strength_workout_payload()
         normalized_payload = _native_strength_workout_payload()
         mock_prepare.return_value = normalized_payload
@@ -771,7 +842,7 @@ class TestStrengthWorkoutTools:
     def test_build_strength_workout_invalid_input_format(self):
         import garmin_workouts_mcp.main as main_module
 
-        build_strength_workout_func = main_module.build_strength_workout.fn
+        build_strength_workout_func = _tool_fn(main_module.build_strength_workout)
         with pytest.raises(ValueError, match="input_format must be 'simple' or 'native'."):
             build_strength_workout_func({}, "unsupported")
 
@@ -780,7 +851,7 @@ class TestStrengthWorkoutTools:
     def test_upload_strength_workout_success(self, mock_connectapi, mock_prepare):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
         normalized_payload = _native_strength_workout_payload()
 
@@ -790,19 +861,18 @@ class TestStrengthWorkoutTools:
         result = upload_strength_workout_func(workout_data)
 
         mock_prepare.assert_called_once_with(workout_data)
-        mock_connectapi.assert_called_once_with(
-            "/workout-service/workout",
-            method="POST",
-            json=normalized_payload
-        )
+        assert mock_connectapi.call_args_list == [
+            call("/workout-service/workout", method="POST", json=normalized_payload),
+            call("/workout-service/workout/strength_123"),  # read-back check
+        ]
         assert result == {"workoutId": "strength_123"}
 
     @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
     @patch("garmin_workouts_mcp.main.garth.connectapi")
-    def test_upload_strength_workout_replace_existing_exact_name(self, mock_connectapi, mock_prepare):
+    def test_upload_strength_workout_replace_existing_updates_in_place(self, mock_connectapi, mock_prepare):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
         normalized_payload = _native_strength_workout_payload()
 
@@ -820,8 +890,8 @@ class TestStrengthWorkoutTools:
                     "sportType": {"sportTypeKey": "strength_training"},
                 },
             ],
-            {"workoutId": "new_123"},
-            {},
+            None,  # PUT returns no body
+            {"workoutId": "read_back"},  # read-back after save (no segments: check skipped)
         ]
 
         result = upload_strength_workout_func(
@@ -830,13 +900,90 @@ class TestStrengthWorkoutTools:
             name_match_mode="exact",
         )
 
-        assert result == {"workoutId": "new_123", "replacedWorkoutIds": ["old_1"]}
+        assert result == {"workoutId": "old_1", "updatedInPlace": True}
         assert mock_connectapi.call_count == 3
         assert mock_connectapi.call_args_list[0].args == ("/workout-service/workouts",)
-        assert mock_connectapi.call_args_list[1].args == ("/workout-service/workout",)
-        assert mock_connectapi.call_args_list[1].kwargs == {"method": "POST", "json": normalized_payload}
-        assert mock_connectapi.call_args_list[2].args == ("/workout-service/workout/old_1",)
-        assert mock_connectapi.call_args_list[2].kwargs == {"method": "DELETE"}
+        assert mock_connectapi.call_args_list[0].kwargs == {
+            "params": {"start": 1, "limit": 9999, "myWorkoutsOnly": True}
+        }
+        assert mock_connectapi.call_args_list[1].args == ("/workout-service/workout/old_1",)
+        assert mock_connectapi.call_args_list[1].kwargs == {
+            "method": "PUT",
+            "json": {**normalized_payload, "workoutId": "old_1"},
+        }
+
+    @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
+    @patch("garmin_workouts_mcp.main.garth.connectapi")
+    def test_upload_strength_workout_replace_existing_falls_back_to_create_when_update_fails(
+        self,
+        mock_connectapi,
+        mock_prepare,
+    ):
+        import garmin_workouts_mcp.main as main_module
+
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
+        workout_data = _native_strength_workout_payload()
+
+        mock_prepare.return_value = workout_data
+        mock_connectapi.side_effect = [
+            [
+                {
+                    "workoutId": "old_1",
+                    "workoutName": "Strength Test",
+                    "sportType": {"sportTypeKey": "strength_training"},
+                },
+            ],
+            Exception("update failed"),
+            {"workoutId": "new_123"},
+            {"workoutId": "read_back"},  # read-back after save (no segments: check skipped)
+            {},
+        ]
+
+        result = upload_strength_workout_func(workout_data, replace_existing=True, name_match_mode="exact")
+
+        assert result == {"workoutId": "new_123", "replacedWorkoutIds": ["old_1"]}
+        assert mock_connectapi.call_args_list[1].kwargs["method"] == "PUT"
+        assert mock_connectapi.call_args_list[2].args == ("/workout-service/workout",)
+        assert mock_connectapi.call_args_list[2].kwargs == {"method": "POST", "json": workout_data}
+        assert mock_connectapi.call_args_list[4].args == ("/workout-service/workout/old_1",)
+        assert mock_connectapi.call_args_list[4].kwargs == {"method": "DELETE"}
+
+    @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
+    @patch("garmin_workouts_mcp.main.garth.connectapi")
+    def test_upload_strength_workout_replace_existing_deletes_extra_duplicates(
+        self,
+        mock_connectapi,
+        mock_prepare,
+    ):
+        import garmin_workouts_mcp.main as main_module
+
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
+        workout_data = _native_strength_workout_payload()
+
+        mock_prepare.return_value = workout_data
+        mock_connectapi.side_effect = [
+            [
+                {
+                    "workoutId": "old_1",
+                    "workoutName": "Strength Test",
+                    "sportType": {"sportTypeKey": "strength_training"},
+                },
+                {
+                    "workoutId": "old_2",
+                    "workoutName": "Strength Test",
+                    "sportType": {"sportTypeKey": "strength_training"},
+                },
+            ],
+            None,
+            {"workoutId": "read_back"},  # read-back after save (no segments: check skipped)
+            {},
+        ]
+
+        result = upload_strength_workout_func(workout_data, replace_existing=True, name_match_mode="exact")
+
+        assert result == {"workoutId": "old_1", "updatedInPlace": True, "replacedWorkoutIds": ["old_2"]}
+        assert mock_connectapi.call_args_list[3].args == ("/workout-service/workout/old_2",)
+        assert mock_connectapi.call_args_list[3].kwargs == {"method": "DELETE"}
 
     @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
     @patch("garmin_workouts_mcp.main.garth.connectapi")
@@ -847,33 +994,33 @@ class TestStrengthWorkoutTools:
     ):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
 
         mock_prepare.return_value = workout_data
         mock_connectapi.side_effect = [
             [
                 {
-                    "workoutId": "old_strength",
-                    "workoutName": "Strength Test",
-                    "sportType": {"sportTypeKey": "strength_training"},
-                },
-                {
                     "workoutId": "old_running",
                     "workoutName": "Strength Test",
                     "sportType": {"sportTypeKey": "running"},
                 },
+                {
+                    "workoutId": "old_strength",
+                    "workoutName": "Strength Test",
+                    "sportType": {"sportTypeKey": "strength_training"},
+                },
             ],
-            {"workoutId": "new_123"},
-            {},
+            None,
+            {"workoutId": "read_back"},  # read-back after save (no segments: check skipped)
         ]
 
         result = upload_strength_workout_func(workout_data, replace_existing=True, name_match_mode="exact")
 
-        assert result == {"workoutId": "new_123", "replacedWorkoutIds": ["old_strength"]}
+        assert result == {"workoutId": "old_strength", "updatedInPlace": True}
         assert mock_connectapi.call_count == 3
-        assert mock_connectapi.call_args_list[2].args == ("/workout-service/workout/old_strength",)
-        assert mock_connectapi.call_args_list[2].kwargs == {"method": "DELETE"}
+        assert mock_connectapi.call_args_list[1].args == ("/workout-service/workout/old_strength",)
+        assert mock_connectapi.call_args_list[1].kwargs["method"] == "PUT"
 
     @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
     @patch("garmin_workouts_mcp.main.garth.connectapi")
@@ -884,7 +1031,7 @@ class TestStrengthWorkoutTools:
     ):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
 
         mock_prepare.return_value = workout_data
@@ -896,16 +1043,17 @@ class TestStrengthWorkoutTools:
                     "sportType": {"sportTypeKey": "strength_training"},
                 },
             ],
+            Exception("update failed"),
             Exception("create failed"),
         ]
 
         with pytest.raises(Exception, match="Failed to upload strength workout to Garmin Connect"):
             upload_strength_workout_func(workout_data, replace_existing=True, name_match_mode="exact")
 
-        assert mock_connectapi.call_count == 2
-        assert mock_connectapi.call_args_list[0].args == ("/workout-service/workouts",)
-        assert mock_connectapi.call_args_list[1].args == ("/workout-service/workout",)
-        assert mock_connectapi.call_args_list[1].kwargs == {"method": "POST", "json": workout_data}
+        assert mock_connectapi.call_count == 3
+        assert mock_connectapi.call_args_list[1].kwargs["method"] == "PUT"
+        assert mock_connectapi.call_args_list[2].args == ("/workout-service/workout",)
+        assert mock_connectapi.call_args_list[2].kwargs == {"method": "POST", "json": workout_data}
 
     @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
     @patch("garmin_workouts_mcp.main.garth.connectapi")
@@ -916,7 +1064,7 @@ class TestStrengthWorkoutTools:
     ):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
 
         mock_prepare.return_value = workout_data
@@ -928,7 +1076,9 @@ class TestStrengthWorkoutTools:
                     "sportType": {"sportTypeKey": "strength_training"},
                 },
             ],
+            Exception("update failed"),
             {"workoutId": "new_123"},
+            {"workoutId": "read_back"},  # read-back after save (no segments: check skipped)
             Exception("delete failed"),
         ]
 
@@ -938,13 +1088,15 @@ class TestStrengthWorkoutTools:
         assert "replacedWorkoutIds" not in result
         assert "replacementCleanupErrors" in result
         assert "workoutId=old_1" in result["replacementCleanupErrors"][0]
+        assert "delete failed" in result["replacementCleanupErrors"][0]
+        assert "readBackError" not in result
 
     @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
     @patch("garmin_workouts_mcp.main.garth.connectapi")
     def test_upload_strength_workout_replace_existing_invalid_match_mode(self, mock_connectapi, mock_prepare):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
         mock_prepare.return_value = workout_data
 
@@ -958,7 +1110,7 @@ class TestStrengthWorkoutTools:
     def test_upload_strength_workout_no_workout_id(self, mock_connectapi, mock_prepare):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
 
         mock_prepare.return_value = workout_data
@@ -970,7 +1122,7 @@ class TestStrengthWorkoutTools:
     def test_upload_strength_workout_invalid_sport(self):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
         workout_data["sportType"]["sportTypeKey"] = "running"
 
@@ -981,7 +1133,7 @@ class TestStrengthWorkoutTools:
     def test_upload_strength_workout_csv_missing(self):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
 
         with pytest.raises(Exception, match="Exercise CSV file not found"):
@@ -992,7 +1144,7 @@ class TestStrengthWorkoutTools:
     def test_upload_strength_workout_accepts_build_wrapper(self, mock_connectapi, mock_prepare):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         native_workout = _native_strength_workout_payload()
 
         mock_prepare.return_value = native_workout
@@ -1008,7 +1160,7 @@ class TestStrengthWorkoutTools:
     def test_upload_strength_workout_http_error_includes_status_and_body(self, mock_connectapi, mock_prepare):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
 
         mock_prepare.return_value = workout_data
@@ -1028,7 +1180,7 @@ class TestStrengthWorkoutTools:
     ):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
         step = workout_data["workoutSegments"][0]["workoutSteps"][0]
         step["stepType"] = {"stepTypeId": 3, "stepTypeKey": "interval"}
@@ -1056,7 +1208,7 @@ class TestStrengthWorkoutTools:
     ):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
         workout_data["workoutSegments"][0]["workoutSteps"][0]["category"] = "ROW_FACE"
         workout_data["workoutSegments"][0]["workoutSteps"][0]["exerciseName"] = "PULL_WITH_EXTERNAL_ROTATION"
@@ -1065,6 +1217,7 @@ class TestStrengthWorkoutTools:
         mock_connectapi.side_effect = [
             _FakeGarthHTTPError(_FakeResponse(status_code=400, json_body={"message": "Invalid category"})),
             {"workoutId": "mapped_123"},
+            {"workoutId": "read_back"},  # read-back after save (no segments: check skipped)
         ]
 
         result = upload_strength_workout_func(workout_data)
@@ -1076,7 +1229,46 @@ class TestStrengthWorkoutTools:
                 "exercises": {"ROW_FACE/PULL_WITH_EXTERNAL_ROTATION": "FACE_PULL_WITH_EXTERNAL_ROTATION"},
             },
         }
-        assert mock_connectapi.call_count == 2
+        assert mock_connectapi.call_count == 3
+
+    @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
+    @patch("garmin_workouts_mcp.main.garth.connectapi")
+    def test_upload_strength_workout_replace_retries_update_with_remap_on_invalid_category(
+        self,
+        mock_connectapi,
+        mock_prepare,
+    ):
+        import garmin_workouts_mcp.main as main_module
+
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
+        workout_data = _native_strength_workout_payload()
+        workout_data["workoutSegments"][0]["workoutSteps"][0]["category"] = "ROW_FACE"
+        workout_data["workoutSegments"][0]["workoutSteps"][0]["exerciseName"] = "PULL_WITH_EXTERNAL_ROTATION"
+
+        mock_prepare.return_value = workout_data
+        mock_connectapi.side_effect = [
+            [
+                {
+                    "workoutId": "old_1",
+                    "workoutName": "Strength Test",
+                    "sportType": {"sportTypeKey": "strength_training"},
+                },
+            ],
+            _FakeGarthHTTPError(_FakeResponse(status_code=400, json_body={"message": "Invalid category"})),
+            None,
+            {"workoutId": "read_back"},  # read-back after save (no segments: check skipped)
+        ]
+
+        result = upload_strength_workout_func(workout_data, replace_existing=True)
+
+        assert result["workoutId"] == "old_1"
+        assert result["updatedInPlace"] is True
+        assert result["categoryRemaps"]["categories"] == {"ROW_FACE": "ROW"}
+        assert mock_connectapi.call_count == 4
+        second_put = mock_connectapi.call_args_list[2]
+        assert second_put.args == ("/workout-service/workout/old_1",)
+        assert second_put.kwargs["method"] == "PUT"
+        assert second_put.kwargs["json"]["workoutSegments"][0]["workoutSteps"][0]["category"] == "ROW"
 
     @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
     @patch("garmin_workouts_mcp.main.garth.connectapi")
@@ -1085,7 +1277,7 @@ class TestStrengthWorkoutTools:
     ):
         import garmin_workouts_mcp.main as main_module
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
         normalized_payload = _native_strength_workout_payload()
         normalized_payload["description"] = "normalized, should not match raw log"
@@ -1110,7 +1302,7 @@ class TestStrengthWorkoutTools:
         unwritable_path.write_text("occupied by a file, not a directory")
         monkeypatch.setenv("GARMIN_STRENGTH_PAYLOAD_LOG_DIR", str(unwritable_path))
 
-        upload_strength_workout_func = main_module.upload_strength_workout.fn
+        upload_strength_workout_func = _tool_fn(main_module.upload_strength_workout)
         workout_data = _native_strength_workout_payload()
         normalized_payload = _native_strength_workout_payload()
 
@@ -1119,11 +1311,10 @@ class TestStrengthWorkoutTools:
 
         result = upload_strength_workout_func(workout_data)
 
-        mock_connectapi.assert_called_once_with(
-            "/workout-service/workout",
-            method="POST",
-            json=normalized_payload
-        )
+        assert mock_connectapi.call_args_list == [
+            call("/workout-service/workout", method="POST", json=normalized_payload),
+            call("/workout-service/workout/strength_123"),  # read-back check
+        ]
         assert result == {"workoutId": "strength_123"}
 
 
@@ -1135,7 +1326,7 @@ class TestGetCalendar:
         """Test successful retrieval of monthly calendar data."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_calendar_func = main_module.get_calendar.fn
+        get_calendar_func = _tool_fn(main_module.get_calendar)
 
         # Arrange
         year, month = 2025, 6
@@ -1167,7 +1358,7 @@ class TestGetCalendar:
         """Test successful retrieval of weekly calendar data."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_calendar_func = main_module.get_calendar.fn
+        get_calendar_func = _tool_fn(main_module.get_calendar)
 
         # Arrange
         year, month, day = 2025, 6, 10
@@ -1199,7 +1390,7 @@ class TestGetCalendar:
         """Test weekly calendar with custom start parameter."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_calendar_func = main_module.get_calendar.fn
+        get_calendar_func = _tool_fn(main_module.get_calendar)
 
         # Arrange
         year, month, day, start = 2025, 6, 10, 2
@@ -1217,7 +1408,7 @@ class TestGetCalendar:
         """Test get_calendar with invalid year."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_calendar_func = main_module.get_calendar.fn
+        get_calendar_func = _tool_fn(main_module.get_calendar)
 
         # Test year too low
         with pytest.raises(ValueError, match="Year must be between 1900 and 2100, got 1899"):
@@ -1231,7 +1422,7 @@ class TestGetCalendar:
         """Test get_calendar with invalid month."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_calendar_func = main_module.get_calendar.fn
+        get_calendar_func = _tool_fn(main_module.get_calendar)
 
         # Test month too low
         with pytest.raises(ValueError, match="Month must be between 1 and 12, got 0"):
@@ -1245,7 +1436,7 @@ class TestGetCalendar:
         """Test get_calendar with invalid day."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_calendar_func = main_module.get_calendar.fn
+        get_calendar_func = _tool_fn(main_module.get_calendar)
 
         # Test day too low
         with pytest.raises(ValueError, match="Day must be between 1 and 31, got 0"):
@@ -1258,7 +1449,7 @@ class TestGetCalendar:
     def test_get_calendar_impossible_date(self):
         """Test get_calendar with a syntactically valid but calendar-impossible date."""
         import garmin_workouts_mcp.main as main_module
-        get_calendar_func = main_module.get_calendar.fn
+        get_calendar_func = _tool_fn(main_module.get_calendar)
 
         with pytest.raises(ValueError, match="Invalid date: 2025-02-30"):
             get_calendar_func(2025, 2, 30)
@@ -1271,7 +1462,7 @@ class TestGetCalendar:
         """Test get_calendar when API returns empty response."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_calendar_func = main_module.get_calendar.fn
+        get_calendar_func = _tool_fn(main_module.get_calendar)
 
         # Arrange
         mock_connectapi.return_value = None
@@ -1288,7 +1479,7 @@ class TestGetCalendar:
         """Test get_calendar when API raises an exception."""
         # Import the actual function, not the FunctionTool wrapper
         import garmin_workouts_mcp.main as main_module
-        get_calendar_func = main_module.get_calendar.fn
+        get_calendar_func = _tool_fn(main_module.get_calendar)
 
         # Arrange
         mock_connectapi.side_effect = Exception("API connection failed")
@@ -1298,3 +1489,35 @@ class TestGetCalendar:
             get_calendar_func(2025, 6)
 
         mock_connectapi.assert_called_once_with("/calendar-service/year/2025/month/5")
+
+
+class TestSearchExercises:
+    """search_exercises runs on the packaged CSV and metadata snapshot."""
+
+    def test_search_exercises_finds_by_french_name_with_metadata(self):
+        import garmin_workouts_mcp.main as main_module
+        func = _tool_fn(main_module.search_exercises)
+
+        result = func(query="squat avec ceinture")
+
+        assert result["count"] >= 1
+        first = result["exercises"][0]
+        assert (first["category"], first["exerciseName"]) == ("SQUAT", "BELT_SQUAT")
+        assert "QUADS" in first["primaryMuscles"]
+
+    def test_search_exercises_filters_by_muscle_and_equipment(self):
+        import garmin_workouts_mcp.main as main_module
+        func = _tool_fn(main_module.search_exercises)
+
+        result = func(muscle="pectoraux", equipment="haltères", limit=50)
+
+        assert result["count"] > 0
+        for exercise in result["exercises"]:
+            assert "DUMBBELL" in exercise["equipment"]
+            assert "CHEST" in exercise["primaryMuscles"] + exercise["secondaryMuscles"]
+
+    def test_search_exercises_caps_limit(self):
+        import garmin_workouts_mcp.main as main_module
+        func = _tool_fn(main_module.search_exercises)
+
+        assert func(category="PLANK", limit=1000)["count"] == 100

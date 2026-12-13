@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import csv
+import difflib
 import json
 import os
 from functools import lru_cache
@@ -122,9 +123,12 @@ def build_strength_step(
     weight_kg: float = -1.0,
     step_type: str = "interval",
     description: str | None = None,
+    min_reps: bool = False,
 ) -> dict[str, Any]:
     """
     Build a strength exercise step in Garmin native format.
+
+    min_reps marks the rep count as a minimum ("Reps+" in the Garmin Connect editor).
     """
     if not category or not exercise_name:
         raise ValueError("Exercise steps require both category and exerciseName.")
@@ -142,11 +146,13 @@ def build_strength_step(
         raise ValueError("reps must be a positive integer.")
     if has_duration and (not isinstance(duration_seconds, (int, float)) or duration_seconds <= 0):
         raise ValueError("durationSeconds must be a positive number.")
+    if min_reps and not has_reps:
+        raise ValueError("minReps requires reps.")
 
     condition_key = "reps" if has_reps else "time"
     condition_value = float(reps) if has_reps else float(duration_seconds)
 
-    return {
+    step = {
         "type": "ExecutableStepDTO",
         "stepId": None,
         "description": description,
@@ -162,6 +168,9 @@ def build_strength_step(
         "weightValue": float(weight_kg),
         "weightUnit": copy.deepcopy(KILOGRAM_UNIT),
     }
+    if min_reps:
+        step["isMinReps"] = True
+    return step
 
 
 def build_rest_step(duration_seconds: float | None = None) -> dict[str, Any]:
@@ -286,6 +295,7 @@ def _build_simple_step(step: dict[str, Any]) -> dict[str, Any]:
             weight_kg=step.get("weightKg", -1.0),
             step_type=step.get("stepType", "interval"),
             description=step.get("description"),
+            min_reps=bool(step.get("minReps", False)),
         )
 
     if normalized_kind == "rest":
@@ -431,9 +441,33 @@ def validate_strength_exercise_pairs(workout_data: dict[str, Any], csv_path: str
             raise ValueError("Both category and exerciseName must be set together for exercise steps.")
 
         if (category, exercise_name) not in compatible_exercises:
-            raise ValueError(
-                f"Unknown Garmin exercise pair category='{category}', exerciseName='{exercise_name}'."
-            )
+            message = f"Unknown Garmin exercise pair category='{category}', exerciseName='{exercise_name}'."
+            suggestions = suggest_exercise_pairs(category, exercise_name, exercises)
+            if suggestions:
+                message += f" Closest known pairs: {', '.join(suggestions)}."
+            message += " Use the search_exercises tool to find valid category/exerciseName keys."
+            raise ValueError(message)
+
+
+def suggest_exercise_pairs(
+    category: str,
+    exercise_name: str,
+    known_pairs: set[tuple[str, str]],
+    limit: int = 3,
+) -> list[str]:
+    """Known "CATEGORY/EXERCISE" pairs closest to an unknown one.
+
+    The same exercise name in another category comes first (a frequent mistake), then
+    close spellings.
+    """
+    same_name = sorted(f"{c}/{e}" for c, e in known_pairs if e == exercise_name and c != category)
+    candidates = sorted(f"{c}/{e}" for c, e in known_pairs)
+    close = difflib.get_close_matches(f"{category}/{exercise_name}", candidates, n=limit, cutoff=0.6)
+    suggestions: list[str] = []
+    for pair in same_name + close:
+        if pair not in suggestions:
+            suggestions.append(pair)
+    return suggestions[:limit]
 
 
 def _build_compatible_exercise_pairs(

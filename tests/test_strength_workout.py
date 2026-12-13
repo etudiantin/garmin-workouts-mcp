@@ -144,6 +144,24 @@ def test_validate_strength_exercise_pairs_invalid_pair(tmp_path):
         validate_strength_exercise_pairs(workout, csv_path=csv_path)
 
 
+def test_validate_strength_exercise_pairs_suggests_close_pair_on_typo(tmp_path):
+    workout = _make_native_strength_workout()
+    step = workout["workoutSegments"][0]["workoutSteps"][0]
+    step["category"], step["exerciseName"] = "BENCH_PRESS", "DUMBELL_BENCH_PRESS"
+    csv_path = _write_exercise_csv(tmp_path)
+    with pytest.raises(ValueError, match=r"Closest known pairs: BENCH_PRESS/DUMBBELL_BENCH_PRESS.*search_exercises"):
+        validate_strength_exercise_pairs(workout, csv_path=csv_path)
+
+
+def test_validate_strength_exercise_pairs_suggests_same_exercise_in_other_category(tmp_path):
+    workout = _make_native_strength_workout()
+    step = workout["workoutSegments"][0]["workoutSteps"][0]
+    step["category"], step["exerciseName"] = "PULL_UP", "FACE_PULL"
+    csv_path = _write_exercise_csv(tmp_path)
+    with pytest.raises(ValueError, match=r"Closest known pairs: ROW/FACE_PULL"):
+        validate_strength_exercise_pairs(workout, csv_path=csv_path)
+
+
 def test_validate_strength_exercise_pairs_category_without_exercise(tmp_path):
     workout = _make_native_strength_workout()
     workout["workoutSegments"][0]["workoutSteps"][0]["exerciseName"] = None
@@ -363,6 +381,42 @@ def test_build_strength_step_with_reps():
     assert step["endCondition"]["conditionTypeId"] == 10
     assert step["endConditionValue"] == 10.0
     assert step["weightValue"] == 14.0
+    assert "isMinReps" not in step
+
+
+def test_build_strength_step_with_min_reps_sets_is_min_reps():
+    step = build_strength_step(
+        category="PUSH_UP",
+        exercise_name="PUSH_UP",
+        reps=12,
+        min_reps=True,
+    )
+    assert step["endCondition"]["conditionTypeKey"] == "reps"
+    assert step["endConditionValue"] == 12.0
+    assert step["isMinReps"] is True
+
+
+def test_build_strength_step_min_reps_requires_reps():
+    with pytest.raises(ValueError, match="minReps requires reps"):
+        build_strength_step(
+            category="PLANK",
+            exercise_name="PLANK",
+            duration_seconds=30.0,
+            min_reps=True,
+        )
+
+
+def test_build_strength_workout_from_simple_passes_min_reps():
+    workout = build_strength_workout_from_simple(
+        {
+            "name": "Reps plus",
+            "steps": [
+                {"type": "exercise", "category": "PUSH_UP", "exerciseName": "PUSH_UP", "reps": 15, "minReps": True},
+            ],
+        }
+    )
+    step = workout["workoutSegments"][0]["workoutSteps"][0]
+    assert step["isMinReps"] is True
 
 
 def test_build_strength_step_with_duration():
@@ -438,3 +492,37 @@ def test_build_strength_workout_from_simple(tmp_path):
 def test_build_strength_workout_native_requires_steps():
     with pytest.raises(ValueError, match="Workout steps must be a non-empty list."):
         build_strength_workout_native(name="Empty", description=None, steps=[])
+
+
+@pytest.mark.parametrize(
+    "category,exercise_name",
+    [
+        ("SQUAT", "BELT_SQUAT"),
+        ("SQUAT", "SAFETY_BAR_SQUAT"),
+        ("BENCH_PRESS", "DECLINE_BARBELL_BENCH_PRESS"),
+        ("DEADLIFT", "BARBELL_DEFICIT_DEADLIFT"),
+        ("SHOULDER_PRESS", "STANDING_LANDMINE_PRESS"),
+        ("OLYMPIC_LIFT", "BARBELL_POWER_CLEAN_BLOCK"),
+    ],
+)
+def test_packaged_csv_accepts_exercises_verified_live_in_december_2026(category, exercise_name, monkeypatch):
+    # Kept by the write API in a live create / read-back probe on 2026-12-13.
+    monkeypatch.delenv("GARMIN_STRENGTH_EXERCISES_CSV", raising=False)
+    workout = build_strength_workout_from_simple(
+        {"name": "t", "steps": [{"type": "exercise", "category": category, "exerciseName": exercise_name, "reps": 5}]}
+    )
+    validate_strength_exercise_pairs(workout)
+
+
+@pytest.mark.parametrize(
+    "category,exercise_name",
+    [("SLEDGE_HAMMER", "SLAM"), ("CURL", "DRAG_CURLS_WHEELCHAIR")],
+)
+def test_packaged_csv_rejects_web_spellings_that_garmin_blanks(category, exercise_name, monkeypatch):
+    # Listed by the web catalog but stored with an empty exerciseName by the write API.
+    monkeypatch.delenv("GARMIN_STRENGTH_EXERCISES_CSV", raising=False)
+    workout = build_strength_workout_from_simple(
+        {"name": "t", "steps": [{"type": "exercise", "category": category, "exerciseName": exercise_name, "reps": 5}]}
+    )
+    with pytest.raises(ValueError, match="Unknown Garmin exercise pair"):
+        validate_strength_exercise_pairs(workout)

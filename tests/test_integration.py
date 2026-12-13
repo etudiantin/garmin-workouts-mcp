@@ -10,7 +10,11 @@ class TestMCPIntegration:
     async def test_mcp_tools_registered(self):
         """Test that all expected tools are registered with the MCP server."""
         # Get the list of registered tools
-        tools = await mcp.get_tools()
+        # fastmcp 2 exposes get_tools() -> dict; fastmcp 3 exposes list_tools() -> list
+        if hasattr(mcp, "get_tools"):
+            registered_tool_names = set((await mcp.get_tools()).keys())
+        else:
+            registered_tool_names = {tool.name for tool in await mcp.list_tools()}
 
         # Expected tool names
         expected_tools = {
@@ -21,16 +25,15 @@ class TestMCPIntegration:
             "get_activity_weather",
             "get_calendar",
             "schedule_workout",
+            "list_scheduled_workouts",
+            "unschedule_workout",
             "delete_workout",
             "upload_workout",
             "build_strength_workout",
             "upload_strength_workout",
+            "search_exercises",
             "generate_workout_data_prompt"
         }
-
-        # FastMCP returns tools as a dictionary of FunctionTool objects
-        assert isinstance(tools, dict)
-        registered_tool_names = set(tools.keys())
 
         # Assert exact match of tools (no missing, no unexpected)
         missing_tools = expected_tools - registered_tool_names

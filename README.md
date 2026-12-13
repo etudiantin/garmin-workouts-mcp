@@ -8,7 +8,9 @@ An MCP server that allows you to create, list, and manage Garmin Connect workout
 
 - **Create workouts**: Generate structured Garmin workouts from natural language descriptions using AI
 - **Strength native upload**: Upload full Garmin strength workout JSON without dropping category/exercise/weight metadata
-- **Validated exercise whitelist**: 1636 strength exercises across 40 root categories, validated against the live Garmin API
+- **Validated exercise whitelist**: 1661 strength exercises across 40 root categories, validated against the live Garmin API
+- **Exercise search**: `search_exercises` finds exact Garmin keys from an English or French name (accents, plurals and small typos tolerated), and filters by category, muscle or equipment. Unknown keys are rejected with the 3 closest known pairs
+- **Read-back check**: after each strength upload the workout is read back; exercise names Garmin silently dropped are reported in `droppedExercises`
 - **Write-API compatibility**: Automatic category/exercise remapping when the Garmin write API rejects fine-grained categories
 - **Idempotent replacement**: Replace existing workouts by name with create-then-delete safety
 - **List workouts**: View all your existing workouts on Garmin Connect
@@ -179,8 +181,8 @@ Write-API compatibility:
   - `GARMIN_STRENGTH_EXERCISE_MAPPING=CATEGORY/EXERCISE:TARGET_EXERCISE,...`
   - `GARMIN_STRENGTH_MAPPING_FILE=/abs/path/strength_mapping.json`
 - On successful retry, response includes `{"workoutId": "...", "categoryRemaps": {...}}`.
-- With `replace_existing=True`, matching **strength** workouts are deleted only after a successful upload:
-  - response includes `replacedWorkoutIds`
+- With `replace_existing=True`, the first matching **strength** workout is updated in place (same ID, schedules kept, `updatedInPlace: true`); if the update fails, a new workout is created before the old one is deleted. Other matches are deleted only after a successful save:
+  - response includes `replacedWorkoutIds` for deleted workouts
   - `name_match_mode` supports `exact` or `contains`
   - if cleanup deletion fails, response includes `replacementCleanupErrors`
 
@@ -217,6 +219,13 @@ Use the `schedule_workout` tool to schedule a workout on a specific date:
 
 ```
 schedule_workout("workout_id_here", "2024-01-15")
+```
+
+List what is scheduled in a period, and remove a scheduled entry (the workout itself is kept):
+
+```
+list_scheduled_workouts("2024-01-01", "2024-01-31")
+unschedule_workout("workout_schedule_id_here")
 ```
 
 ### Delete Workout
@@ -345,7 +354,7 @@ The `list_activities` tool supports filtering by the following activity types:
 - `GARMIN_STRENGTH_EXERCISE_MAPPING`: Override exercise remaps (`CATEGORY/EXERCISE:TARGET,...`)
 - `GARMIN_STRENGTH_MAPPING_FILE`: Path to a custom strength mapping JSON file
 - `GARMIN_STRENGTH_PAYLOAD_LOG_DIR`: Directory where raw `upload_strength_workout` payloads are appended as JSON files for later validation calibration (optional, defaults to `logs/strength_payloads`). Append-only — no automatic rotation or purge.
-- `garmin_exercises_keys_en_fr.csv` (1636 exercises, 40 root categories, API-validated) is bundled inside the package — strict validation works out of the box after `pip install`, no extra file required.
+- `garmin_exercises_keys_en_fr.csv` (1661 exercises, 40 root categories, API-validated) is bundled inside the package — strict validation works out of the box after `pip install`, no extra file required.
 
 
 ## Development

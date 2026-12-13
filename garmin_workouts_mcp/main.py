@@ -9,8 +9,9 @@ from .strength_workout import (
     build_strength_workout_from_simple,
     prepare_strength_workout_payload,
 )
-from .strength_upload_service import upload_strength_workout_payload
+from .strength_upload_service import LIST_WORKOUTS_PARAMS, upload_strength_workout_payload
 from .payload_logger import extract_workout_name, log_payload
+from .exercise_search import load_exercise_index, search_exercises as _search_exercises
 
 LIST_WORKOUTS_ENDPOINT = "/workout-service/workouts"
 GET_WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
@@ -20,6 +21,8 @@ GET_ACTIVITY_WEATHER_ENDPOINT = "/activity-service/activity/{activity_id}/weathe
 LIST_ACTIVITIES_ENDPOINT = "/activitylist-service/activities/search/activities"
 CREATE_WORKOUT_ENDPOINT = "/workout-service/workout"
 SCHEDULE_WORKOUT_ENDPOINT = "/workout-service/schedule/{workout_id}"
+LIST_SCHEDULED_WORKOUTS_ENDPOINT = "/workout-service/schedule/workoutScheduleByPeriod"
+UNSCHEDULE_WORKOUT_ENDPOINT = "/workout-service/schedule/{schedule_id}"
 CALENDAR_WEEK_ENDPOINT = "/calendar-service/year/{year}/month/{month}/day/{day}/start/{start}"
 CALENDAR_MONTH_ENDPOINT = "/calendar-service/year/{year}/month/{month}"
 
@@ -59,7 +62,7 @@ def list_workouts() -> dict:
     Returns:
         A dictionary containing a list of workouts.
     """
-    workouts = garth.connectapi(LIST_WORKOUTS_ENDPOINT)
+    workouts = garth.connectapi(LIST_WORKOUTS_ENDPOINT, params=LIST_WORKOUTS_PARAMS)
     return {"workouts": workouts}
 
 @mcp.tool
@@ -177,6 +180,56 @@ def schedule_workout(workout_id: str, date: str) -> dict:
     return {"workoutScheduleId": str(workout_scheduled_id)}
 
 @mcp.tool
+def list_scheduled_workouts(start_date: str, end_date: str) -> dict:
+    """
+    List workouts scheduled on the Garmin Connect calendar between two dates (inclusive).
+
+    Args:
+        start_date: First day of the period, ISO format (YYYY-MM-DD).
+        end_date: Last day of the period, ISO format (YYYY-MM-DD).
+
+    Returns:
+        scheduledWorkouts: the scheduled entries; each carries the workoutScheduleId
+        needed by unschedule_workout.
+
+    Raises:
+        ValueError: If a date is not YYYY-MM-DD or start_date is after end_date.
+    """
+    try:
+        start = datetime.strptime(start_date, "%Y-%m-%d")
+        end = datetime.strptime(end_date, "%Y-%m-%d")
+    except ValueError:
+        raise ValueError("Dates must be in ISO format (YYYY-MM-DD)")
+    if start > end:
+        raise ValueError("start_date must be on or before end_date")
+
+    scheduled = garth.connectapi(
+        LIST_SCHEDULED_WORKOUTS_ENDPOINT,
+        params={"startDate": start_date, "endDate": end_date},
+    )
+    return {"scheduledWorkouts": scheduled}
+
+@mcp.tool
+def unschedule_workout(schedule_id: str) -> bool:
+    """
+    Remove a scheduled workout from the Garmin Connect calendar. The workout itself is kept.
+
+    Args:
+        schedule_id: workoutScheduleId returned by schedule_workout or list_scheduled_workouts.
+
+    Returns:
+        True if the schedule entry was removed, False otherwise.
+    """
+    endpoint = UNSCHEDULE_WORKOUT_ENDPOINT.format(schedule_id=schedule_id)
+    try:
+        garth.connectapi(endpoint, method="DELETE")
+        logger.info("Workout schedule %s removed", schedule_id)
+        return True
+    except Exception as e:
+        logger.error("Failed to remove workout schedule %s: %s", schedule_id, e)
+        return False
+
+@mcp.tool
 def delete_workout(workout_id: str) -> bool:
     """
     Delete a workout from Garmin Connect.
@@ -253,9 +306,49 @@ def upload_workout(workout_data: dict) -> dict:
 
 
 @mcp.tool
+def search_exercises(
+    query: str = None,
+    category: str = None,
+    muscle: str = None,
+    equipment: str = None,
+    limit: int = 20,
+) -> dict:
+    """
+    Find the exact Garmin category/exerciseName keys accepted by build_strength_workout and
+    upload_strength_workout. Use it before building a strength workout instead of guessing keys.
+
+    Args:
+        query: Exercise name in English or French, or a key (e.g. "développé couché haltères",
+            "belt squat", "BARBELL_BACK_SQUAT"). Accents and case are ignored; small typos are tolerated.
+        category: Garmin category key, e.g. "SQUAT", "BENCH_PRESS".
+        muscle: Muscle worked (primary or secondary). Garmin keys (CHEST, QUADS, GLUTES, LATS, ...)
+            or French names (pectoraux, quadriceps, fessiers, dorsaux, ...).
+        equipment: Garmin keys (DUMBBELL, BARBELL, CABLE_MACHINE, KETTLEBELL, ...) or French names
+            (haltères, barre, poulie, élastique, ...). "poids du corps" / "bodyweight" = no equipment.
+        limit: Maximum number of results (1 to 100).
+
+    Returns:
+        count and exercises: category, exerciseName, name_en, name_fr, primaryMuscles,
+        secondaryMuscles, equipment (null when Garmin's catalog has no data for the exercise).
+    """
+    limit = max(1, min(int(limit), 100))
+    exercises = _search_exercises(
+        load_exercise_index(),
+        query=query,
+        category=category,
+        muscle=muscle,
+        equipment=equipment,
+        limit=limit,
+    )
+    return {"count": len(exercises), "exercises": exercises}
+
+
+@mcp.tool
 def build_strength_workout(workout_data: dict, input_format: str) -> dict:
     """
     Build and validate a strength workout using Garmin's native workout JSON shape.
+    Exercise keys (category + exerciseName) must exist in Garmin's whitelist: look them up with
+    search_exercises first; an unknown key is rejected with the closest known pairs.
 
     Args:
         workout_data: Workout payload in either "simple" or "native" format.
@@ -291,11 +384,14 @@ def upload_strength_workout(
 
     Args:
         workout_data: Native Garmin strength workout JSON.
-        replace_existing: If true, replace existing workouts with the same name after successful upload.
+        replace_existing: If true, the first existing strength workout with the same name is
+            updated in place (same workoutId, calendar schedules kept); any other match is deleted.
+            If the in-place update fails, a new workout is created and the old ones are deleted.
         name_match_mode: Name matching strategy when replace_existing is true ("exact" or "contains").
 
     Returns:
-        The uploaded workout's ID on Garmin Connect.
+        workoutId on Garmin Connect; updatedInPlace=true when an existing workout was updated;
+        replacedWorkoutIds for workouts that were deleted.
     """
     log_payload(workout_data, extract_workout_name(workout_data))
     logger.info("Strength workout data received from client: %s", workout_data)

@@ -16,9 +16,12 @@ from .strength_workout import (
 )
 
 LIST_WORKOUTS_ENDPOINT = "/workout-service/workouts"
+# Same query as the Garmin Connect web app, so the whole list is requested explicitly.
+LIST_WORKOUTS_PARAMS = {"start": 1, "limit": 9999, "myWorkoutsOnly": True}
 GET_WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
 DELETE_WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
 CREATE_WORKOUT_ENDPOINT = "/workout-service/workout"
+UPDATE_WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
 STRENGTH_SPORT_TYPE_KEY = "strength_training"
 
 ConnectApiFn = Callable[..., Any]
@@ -94,6 +97,33 @@ def _iter_strength_steps(step: dict[str, Any]):
             yield from _iter_strength_steps(child_step)
 
 
+def find_dropped_exercises(sent_workout: dict[str, Any], stored_workout: dict[str, Any]) -> list[dict[str, Any]]:
+    """Compare exercise names sent to Garmin with the names it stored.
+
+    Garmin answers 200 to an unknown exerciseName and stores it as an empty string (the
+    category is kept), so reading the workout back is the only way to notice the loss.
+    Executable steps are matched by position.
+    """
+    dropped: list[dict[str, Any]] = []
+    sent_steps = list(_iter_strength_executable_steps(sent_workout))
+    stored_steps = list(_iter_strength_executable_steps(stored_workout))
+    for sent_step, stored_step in zip(sent_steps, stored_steps):
+        sent_name = sent_step.get("exerciseName")
+        if not sent_name:
+            continue
+        stored_name = stored_step.get("exerciseName")
+        if stored_name != sent_name:
+            dropped.append(
+                {
+                    "stepOrder": stored_step.get("stepOrder", sent_step.get("stepOrder")),
+                    "category": sent_step.get("category"),
+                    "sentExerciseName": sent_name,
+                    "storedExerciseName": stored_name,
+                }
+            )
+    return dropped
+
+
 def _normalize_name_for_match(name: str) -> str:
     return name.strip().casefold()
 
@@ -163,7 +193,7 @@ def _find_workouts_by_name(
     if not normalized_target:
         return []
 
-    workouts = connectapi_fn(LIST_WORKOUTS_ENDPOINT)
+    workouts = connectapi_fn(LIST_WORKOUTS_ENDPOINT, params=LIST_WORKOUTS_PARAMS)
     if not isinstance(workouts, list):
         return []
 
@@ -316,8 +346,6 @@ def upload_strength_workout_payload(
     logger = logger or logging.getLogger(__name__)
 
     replacement_candidates: list[dict[str, Any]] = []
-    replaced_workout_ids: list[str] = []
-    replacement_cleanup_errors: list[str] = []
     if replace_existing:
         workout_name = payload.get("workoutName")
         if not isinstance(workout_name, str) or not workout_name.strip():
@@ -333,12 +361,16 @@ def upload_strength_workout_payload(
         if replacement_candidates:
             candidate_ids = [str(workout.get("workoutId")) for workout in replacement_candidates]
             logger.warning(
-                "replace_existing enabled: %s existing strength workout(s) named '%s' will be deleted "
-                "after successful upload: %s",
-                len(replacement_candidates),
+                "replace_existing enabled: strength workout(s) named '%s' found: %s. The first one is "
+                "updated in place; any other is deleted after a successful upload.",
                 workout_name,
                 candidate_ids,
             )
+
+    update_target_id = (
+        str(replacement_candidates[0].get("workoutId")) if replacement_candidates else None
+    )
+    updated_in_place = False
 
     def _create_strength_workout(request_payload: dict[str, Any]) -> str:
         result = connectapi_fn(CREATE_WORKOUT_ENDPOINT, method="POST", json=request_payload)
@@ -349,10 +381,64 @@ def upload_strength_workout_payload(
             raise Exception("No workout ID returned")
         return str(workout_id)
 
-    try:
-        workout_id = _create_strength_workout(payload)
+    def _save_strength_workout(request_payload: dict[str, Any]) -> str:
+        """Update the replaced workout in place (keeps its ID and schedules), else create one.
+
+        An invalid-category error is re-raised so the remap retry can run; any other
+        update failure falls back to create + delete.
+        """
+        nonlocal updated_in_place
+        if update_target_id is not None:
+            endpoint = UPDATE_WORKOUT_ENDPOINT.format(workout_id=update_target_id)
+            try:
+                connectapi_fn(
+                    endpoint,
+                    method="PUT",
+                    json={**request_payload, "workoutId": update_target_id},
+                )
+                updated_in_place = True
+                logger.info("Strength workout %s updated in place", update_target_id)
+                return update_target_id
+            except Exception as update_error:
+                if _is_invalid_category_error(update_error):
+                    raise
+                logger.warning(
+                    "In-place update of workout %s failed (%s); falling back to create + delete",
+                    update_target_id,
+                    format_error(update_error),
+                )
+        return _create_strength_workout(request_payload)
+
+    def _verify_read_back(workout_id: str, sent_payload: dict[str, Any], response: dict[str, Any]) -> None:
+        """Read the saved workout back and report exercise names Garmin silently blanked."""
+        endpoint = GET_WORKOUT_ENDPOINT.format(workout_id=workout_id)
+        try:
+            stored = connectapi_fn(endpoint)
+        except Exception as read_error:
+            response["readBackError"] = format_error(read_error)
+            logger.warning("Could not read back workout %s: %s", workout_id, response["readBackError"])
+            return
+        if not isinstance(stored, dict) or not isinstance(stored.get("workoutSegments"), list):
+            logger.warning("Read-back of workout %s has no workoutSegments; skipped check", workout_id)
+            return
+        dropped = find_dropped_exercises(sent_payload, stored)
+        if dropped:
+            response["droppedExercises"] = dropped
+            logger.error(
+                "Garmin stored workout %s without these exercise names (unknown to the write API): %s",
+                workout_id,
+                dropped,
+            )
+
+    def _finish(workout_id: str, sent_payload: dict[str, Any], **extra: Any) -> dict[str, Any]:
+        """Read the saved workout back, then delete the replaced ones, then build the response."""
+        response: dict[str, Any] = {"workoutId": workout_id}
+        if updated_in_place:
+            response["updatedInPlace"] = True
+        response.update(extra)
+        _verify_read_back(workout_id, sent_payload, response)
         if replacement_candidates:
-            replaced_workout_ids, replacement_cleanup_errors = _delete_workouts(
+            replaced_ids, cleanup_errors = _delete_workouts(
                 replacement_candidates,
                 payload.get("workoutName", ""),
                 connectapi_fn=connectapi_fn,
@@ -360,12 +446,15 @@ def upload_strength_workout_payload(
                 format_error=format_error,
                 created_workout_id=workout_id,
             )
-        response: dict[str, Any] = {"workoutId": workout_id}
-        if replaced_workout_ids:
-            response["replacedWorkoutIds"] = replaced_workout_ids
-        if replacement_cleanup_errors:
-            response["replacementCleanupErrors"] = replacement_cleanup_errors
+            if replaced_ids:
+                response["replacedWorkoutIds"] = replaced_ids
+            if cleanup_errors:
+                response["replacementCleanupErrors"] = cleanup_errors
         return response
+
+    try:
+        workout_id = _save_strength_workout(payload)
+        return _finish(workout_id, payload)
     except Exception as first_error:
         if not _is_invalid_category_error(first_error):
             raise Exception(
@@ -398,22 +487,8 @@ def upload_strength_workout_payload(
         )
 
         try:
-            workout_id = _create_strength_workout(remapped_payload)
-            if replacement_candidates:
-                replaced_workout_ids, replacement_cleanup_errors = _delete_workouts(
-                    replacement_candidates,
-                    payload.get("workoutName", ""),
-                    connectapi_fn=connectapi_fn,
-                    logger=logger,
-                    format_error=format_error,
-                    created_workout_id=workout_id,
-                )
-            response = {"workoutId": workout_id, "categoryRemaps": applied_mappings}
-            if replaced_workout_ids:
-                response["replacedWorkoutIds"] = replaced_workout_ids
-            if replacement_cleanup_errors:
-                response["replacementCleanupErrors"] = replacement_cleanup_errors
-            return response
+            workout_id = _save_strength_workout(remapped_payload)
+            return _finish(workout_id, remapped_payload, categoryRemaps=applied_mappings)
         except Exception as remap_error:
             guidance = _build_mapping_guidance(payload, applied_mappings=applied_mappings)
             raise Exception(

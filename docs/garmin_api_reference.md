@@ -6,11 +6,14 @@ This document captures everything learned about the Garmin Connect API behavior 
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/workout-service/workouts` | GET | List all workouts |
+| `/workout-service/workouts?start=1&limit=9999&myWorkoutsOnly=true` | GET | List all workouts (same query as the web app; with 281 workouts, December 2026, the result was the same without the query) |
 | `/workout-service/workout` | POST | Create a workout |
 | `/workout-service/workout/{id}` | GET | Get workout details |
+| `/workout-service/workout/{id}` | PUT | Update a workout in place (body includes `workoutId`); ID and calendar schedules are kept. Verified live, December 2026 |
 | `/workout-service/workout/{id}` | DELETE | Delete a workout |
 | `/workout-service/schedule/{id}` | POST | Schedule a workout on a date |
+| `/workout-service/schedule/workoutScheduleByPeriod?startDate=&endDate=` | GET | List scheduled workouts in a period |
+| `/workout-service/schedule/{scheduleId}` | DELETE | Remove a scheduled workout (workout kept) |
 | `/activity-service/activity/{id}` | GET | Get activity details |
 | `/activity-service/activity/{id}/weather` | GET | Get activity weather |
 | `/activitylist-service/activities/search/activities` | GET | Search/list activities |
@@ -88,7 +91,7 @@ The write API only accepts the root level. Sub-categories exist in the read-side
 
 ### The validated whitelist approach
 
-To solve this definitively, we built a whitelist of 1636 exercises across 40 root categories by testing each `(category, exerciseName)` pair against the live API. This whitelist lives in `garmin_exercises_keys_en_fr.csv` at the repository root.
+To solve this definitively, we built a whitelist of exercises across 40 root categories by testing each `(category, exerciseName)` pair against the live API: 1636 at first, 1661 after the December 2026 probe (see "Unknown exercise names are silently dropped"). This whitelist lives in `garmin_workouts_mcp/data/garmin_exercises_keys_en_fr.csv`.
 
 ### The 40 accepted root categories
 
@@ -262,6 +265,17 @@ When a category is remapped (e.g. `ROW_FACE` → `ROW`), the exercise name often
 | `FLYE_DUMBBELL/FLYE` | `FLYE/FLYE` | `FLYE/DUMBBELL_FLYE` |
 | `CURL_DUMBBELL/REVERSE_WRIST_CURL` | `CURL/REVERSE_WRIST_CURL` | `CURL/DUMBBELL_REVERSE_WRIST_CURL` |
 
+### Unknown exercise names are silently dropped
+
+Unlike an invalid category (`400 Invalid category`), an unknown `exerciseName` is accepted with HTTP 200. Garmin keeps the category and stores `exerciseName: ""`. Nothing in the response shows it; only reading the workout back does.
+
+Live probe on 2026-12-13: 34 strength exercises from the web catalog that were missing from the CSV were sent in one temporary workout.
+
+- 25 kept their name and were added to the CSV (`SQUAT/BELT_SQUAT`, `SQUAT/SAFETY_BAR_SQUAT`, `BENCH_PRESS/DECLINE_BARBELL_BENCH_PRESS`, `DEADLIFT/BARBELL_DEFICIT_DEADLIFT`, `SHOULDER_PRESS/STANDING_LANDMINE_PRESS`, the `RUCK_*` exercises, ...).
+- 9 came back blank. They are spelling variants of exercises already in the CSV, where the CSV spelling is the one the write API knows: web `SLEDGE_HAMMER/SLAM` vs CSV `HAMMER_SLAM`, `CURL/DRAG_CURLS_WHEELCHAIR` vs `DRAG_CURL_WHEELCHAIR`, `SHRUG/SHURG_ARM_MID_WHEELCHAIR` vs `SHRUG_ARM_MID_WHEELCHAIR`, and other `*_WHEELCHAIR` variants.
+
+Consequences in the MCP: the CSV stays the validation source, `upload_strength_workout` reads every saved workout back and reports `droppedExercises`, and new exercises enter the CSV only through the `exercise_catalog probe` command.
+
 ### Deleted Workout Ghost Reads
 
 Garmin may keep deleted workouts accessible by direct ID lookup (`GET /workout-service/workout/{id}`) for a period after deletion, even if they no longer appear in the workout list. This is a caching/eventual-consistency behavior, not a bug.
@@ -282,11 +296,56 @@ For iterative development and debugging, the MCP server supports idempotent work
 
 1. Before upload, search for existing workouts with the same name
 2. Filter matches to `strength_training` sport type only
-3. Upload the new workout first (create-then-delete, not delete-then-create)
-4. Only after successful upload, delete old matching workouts
-5. Return `replacedWorkoutIds` in response
+3. Update the first match in place with `PUT /workout-service/workout/{id}`: the workout keeps its ID and its calendar schedules. Response: `updatedInPlace: true`
+4. If the PUT fails for another reason than `Invalid category`, fall back to create-then-delete: upload the new workout first, then delete the old one
+5. Any other match is deleted after the successful save; their IDs are returned in `replacedWorkoutIds`
 
 This pattern prevents data loss: if the upload fails, the old workout is still intact.
+
+---
+
+## Garmin Connect Web Editor: Endpoints and Features Not Yet Used
+
+Observed in December 2026 on the web strength editor (`connect.garmin.com/app/workout/create/strength_training`, web app 5.31.3), from network traffic and the loaded JS bundles. The web app calls `https://connect.garmin.com/gc-api/<service>/...`; the paths are the same service paths garth uses on `connectapi.garmin.com`. Endpoints in the tables below have not been tested through garth.
+
+### Other workout-service endpoints
+
+| Endpoint | Method | Description |
+|---|---|---|
+| `/workout-service/workout/{id}?includeAudioNotes=true` | GET | Workout details with audio notes |
+| `/workout-service/workout/copy/{id}` | POST | Duplicate a workout (sent as `Content-Type: text/plain`) |
+| `/workout-service/schedule/{scheduleId}` | GET / PUT | Read / move a scheduled workout |
+| `/workout-service/schedule/sendtodevices` | PUT | Push scheduled workouts to the user's devices |
+| `/workout-service/schedule/export/JSON?startDate=` | GET | Export the schedule |
+| `/workout-service/workout/types`, `/workout/types/sport` | GET | Reference lists (sport, step, condition, target types) |
+| `/workout-service/workouts/sport-types`, `/workouts/sport-types/count` | GET | Workout counts per sport |
+| `/workout-service/benchmarks`, `/benchmarks/{id}` | GET / POST / PUT / DELETE | Per-exercise 1RM ("benchmarks"), the base of "% of 1RM" loads |
+| `/workout-service/workout/audionote/upload`, `/workout/audionote?audiouuid=` | POST / DELETE | Audio notes (mp3) per workout or step |
+| `/workout-service/fbt-adaptive/{id}` | GET | Adaptive training plans |
+| `/calendar-service/calendarItem/{type}/{id}/date/{date}` | PUT | Move any calendar item to another date |
+
+### Exercise catalog files
+
+Static JSON served to the signed-in web app:
+
+| File (`/web-api/web-data/exercises/...`) | Content |
+|---|---|
+| `Exercises.json` | 47 categories, 1536 exercises, primary and secondary muscles |
+| `exerciseToEquipments.json` | 47 categories, 1813 exercises, muscles and equipment keys (33: `BARBELL`, `DUMBBELL`, `CABLE_MACHINE`, `SMITH_MACHINE`, `KETTLEBELL`, `EZ_BAR`, `TRX`, ...) |
+| `ExercisePriorityList.json` | Popularity rank of exercises (`rank`, `categoryKey`, `exerciseKey`, English label) |
+
+Compared with our CSV (40 categories), the web catalog also has 7 cardio-machine categories: `BIKE_OUTDOOR`, `ELLIPTICAL`, `FLOOR_CLIMB`, `INDOOR_BIKE`, `RUN`, `RUN_INDOOR`, `STAIR_STEPPER`. They are not in the whitelist because they have not been validated against the write API.
+
+The catalog can be fetched with garth on the `connect` subdomain, without the `/web-api` prefix: `garth.client.request("GET", "connect", "/web-data/exercises/exerciseToEquipments.json", api=True)`. Labels come from `/web-translations/exercise_types/exercise_types.properties` and `exercise_types_fr.properties` (keys `CATEGORY_EXERCISE`, the same as the CSV `key` column). `python -m garmin_workouts_mcp.exercise_catalog compare <file>` lists the differences with the CSV; `probe` tests them (see `strength_support.md`).
+
+**The web catalog is not a whitelist for writes.** See the next section.
+
+### Step options in the editor
+
+- **Reps+**: `isMinReps: true` on a reps step means "at least N reps". The MCP sets it from `minReps` in the simple format. Verified live, December 2026: accepted on create and update, returned by `GET /workout-service/workout/{id}`.
+- **Weight types**: `not_set`, `manual` (`weightValue` + `weightUnit`), `benchmark_scaled` (`benchmarkKey` + `benchmarkPercentage`, a percentage of the stored 1RM), `load_category`.
+- **Velocity-based training targets / end conditions**: `velocity.min`, `custom.velocity`, `peak.velocity.min`, `custom.peak.velocity`, `vbt.velocity.zone`, `velocity.loss`, `peak.velocity.loss`, `power.loss`.
+- **Repeat types**: `repeat-iterations` and `repeat-time`.
 
 ---
 

@@ -43,7 +43,7 @@ The strength flow applies strict validation before upload:
 
 ## CSV Source For Exercise Validation
 
-The exercise CSV is a whitelist of 1636 strength exercises across 40 root categories, validated against the live Garmin write API. Only root categories are included — sub-categories (e.g. `CURL_DUMBBELL`) that the write API rejects are excluded. See [`garmin_api_reference.md`](garmin_api_reference.md) for the full explanation of the read-vs-write API category problem.
+The exercise CSV is a whitelist of 1661 strength exercises across 40 root categories, validated against the live Garmin write API. Only root categories are included — sub-categories (e.g. `CURL_DUMBBELL`) that the write API rejects are excluded. See [`garmin_api_reference.md`](garmin_api_reference.md) for the full explanation of the read-vs-write API category problem.
 
 CSV lookup order:
 
@@ -72,6 +72,22 @@ Before upload, numbering is normalized on a deep copy:
 - `childStepId`: local index inside each repeat group children (1..n)
 - `stepId`: preserved if present, otherwise injected as `null`
 
+## Tool: `search_exercises`
+
+Finds the exact `category` / `exerciseName` keys to use in a strength workout.
+
+- `query`: English or French name, or a key (`"développé couché haltères"`, `"belt squat"`, `"BARBELL_BACK_SQUAT"`). Accents, case and plurals are ignored; small typos are tolerated. When some exercises contain every word, only those are returned.
+- `category`: Garmin category key (`SQUAT`, `BENCH_PRESS`, ...).
+- `muscle`: primary or secondary muscle; Garmin keys (`CHEST`, `QUADS`, `GLUTES`, `LATS`, ...) or French names (`pectoraux`, `quadriceps`, `fessiers`, `dorsaux`, ...).
+- `equipment`: Garmin keys (`DUMBBELL`, `BARBELL`, `CABLE_MACHINE`, ...) or French names (`haltères`, `barre`, `poulie`, `élastique`, ...); `poids du corps` / `bodyweight` means no equipment.
+- `limit`: 1 to 100, default 20.
+
+Each result gives `category`, `exerciseName`, `name_en`, `name_fr`, `primaryMuscles`, `secondaryMuscles`, `equipment`. The last three are `null` when Garmin's catalog has no data for the exercise (older spellings kept in the CSV).
+
+Results only contain exercises from the whitelist CSV. Muscles and equipment come from `garmin_workouts_mcp/data/garmin_exercise_metadata.json`, a snapshot of Garmin's web catalog; refresh it with `python -m garmin_workouts_mcp.exercise_catalog snapshot`.
+
+When validation meets an unknown pair, the error lists the 3 closest known pairs (same exercise name in another category first, then close spellings) and points to `search_exercises`.
+
 ## Tool: `build_strength_workout`
 
 `input_format` must be:
@@ -93,6 +109,7 @@ Steps:
   - `category`, `exerciseName` required
   - exactly one of `reps` or `durationSeconds`
   - `weightKg` optional, default `-1.0`
+  - `minReps` optional (bool): the rep count is a minimum ("Reps+" in Garmin Connect); requires `reps`
   - `stepType`: `warmup` or `interval` (default `interval`)
 - `rest`
   - `durationSeconds` optional
@@ -131,8 +148,20 @@ Behavior:
 4. Upload to Garmin Connect
 5. If Garmin responds with `400 Invalid category`, retry once with conservative category remapping
 6. Return `workoutId` (and `categoryRemaps` when retry remapping was applied)
-7. If `replace_existing=true`, create first, then delete matching strength workouts by name and return `replacedWorkoutIds`
-8. If deletion cleanup has errors, return `replacementCleanupErrors` without losing the newly created workout
+7. If `replace_existing=true`, update the first matching strength workout in place (`PUT`, same `workoutId`, schedules kept, `updatedInPlace: true`); if that update fails, create first and then delete. Other matches are deleted and returned in `replacedWorkoutIds`
+8. If deletion cleanup has errors, return `replacementCleanupErrors` without losing the saved workout
+9. Right after saving (before deleting replaced workouts), read the workout back. Exercise names that Garmin stored differently, usually as `""`, are returned in `droppedExercises` (`stepOrder`, `category`, `sentExerciseName`, `storedExerciseName`). If the read fails, the upload still succeeds and `readBackError` explains why
+
+### Adding new Garmin exercises to the whitelist
+
+Garmin adds exercises to its catalog over time. To pick them up:
+
+```bash
+python -m garmin_workouts_mcp.exercise_catalog probe           # report only
+python -m garmin_workouts_mcp.exercise_catalog probe --apply   # add the kept ones to the CSV
+```
+
+The command reads Garmin's web catalog through the garth session, selects exercises the CSV lacks (yoga, pilates and cardio machines are skipped unless `--all-categories`), creates temporary workouts named `MCP exercise probe (temporary, safe to delete)` to test them, reads them back and deletes them. Only exercises whose name survives are added, with their English and French labels from Garmin. Exercises reported as `blanked` must not be added: Garmin would store them without a name.
 
 Default remaps are versioned in `garmin_workouts_mcp/config/strength_mapping.json` (single source of truth).
 
