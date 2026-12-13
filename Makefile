@@ -1,34 +1,34 @@
-.PHONY: help init clean build test test-unit test-integration release upload-test upload-prod
+.PHONY: help init clean build test tests lint release
 
-# Default target
+# The virtual environment keeps its executables in Scripts/ on Windows, bin/ elsewhere.
+ifeq ($(OS),Windows_NT)
+VENV_BIN := .venv/Scripts
+else
+VENV_BIN := .venv/bin
+endif
+
 help:
 	@echo "Available targets:"
-	@echo "  init              - Initialize development environment"
-	@echo "  clean             - Clean build artifacts"
-	@echo "  build             - Build the package"
-	@echo "  test              - Run all tests"
-	@echo "  release           - Build and prepare for release"
+	@echo "  init     - Create .venv, install the package (editable) and dev dependencies"
+	@echo "  test     - Run all tests with coverage"
+	@echo "  lint     - Run ruff"
+	@echo "  build    - Build the sdist and wheel into dist/"
+	@echo "  release  - Build, then upload dist/ to PyPI with twine"
+	@echo "  clean    - Remove build artifacts"
 
-# Initialize development environment
 init:
 	python -m venv .venv
-	./.venv/bin/pip install --upgrade pip
-	./.venv/bin/pip install -r requirements.txt
-	@echo "Development environment initialized. Activate with: source .venv/bin/activate"
+	$(VENV_BIN)/python -m pip install --upgrade pip
+	$(VENV_BIN)/python -m pip install -r requirements.txt -e .
+	@echo "Environment ready. Activate it with: source $(VENV_BIN)/activate"
 
-# Clean build artifacts
 clean:
-	rm -rf build/
-	rm -rf dist/
-	rm -rf *.egg-info/
-	find . -type d -name __pycache__ -exec rm -rf {} +
-	find . -type f -name "*.pyc" -delete
+	rm -rf build/ dist/ *.egg-info/
+	find . -path ./.venv -prune -o -type d -name __pycache__ -exec rm -rf {} +
 
-# Build the package
 build: clean
-	hatch build
+	python -m build
 
-# Run tests
 test:
 	python -m pytest tests/ -v --tb=short --cov=garmin_workouts_mcp --cov-report=term-missing
 
@@ -37,9 +37,6 @@ tests: test
 lint:
 	ruff check .
 
-# Build and prepare for release
-release: clean build
-	@echo "Package built and ready for release"
-	@echo "Files in dist/:"
-	@ls -la dist/
+# Publishes to PyPI: run only for a real release.
+release: build
 	twine upload dist/*
