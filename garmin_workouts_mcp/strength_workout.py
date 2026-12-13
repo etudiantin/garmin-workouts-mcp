@@ -115,6 +115,10 @@ def _load_strength_mappings_from_file(
     return category_mapping, exercise_mapping
 
 
+MIN_PERCENT_1RM = 1
+MAX_PERCENT_1RM = 100
+
+
 def build_strength_step(
     category: str,
     exercise_name: str,
@@ -124,11 +128,14 @@ def build_strength_step(
     step_type: str = "interval",
     description: str | None = None,
     min_reps: bool = False,
+    percent_1rm: float | None = None,
 ) -> dict[str, Any]:
     """
     Build a strength exercise step in Garmin native format.
 
     min_reps marks the rep count as a minimum ("Reps+" in the Garmin Connect editor).
+    percent_1rm sets the load as a percentage of the exercise's 1RM: Garmin stores no
+    weight and the watch computes it from the 1RM saved for that exercise.
     """
     if not category or not exercise_name:
         raise ValueError("Exercise steps require both category and exerciseName.")
@@ -148,6 +155,12 @@ def build_strength_step(
         raise ValueError("durationSeconds must be a positive number.")
     if min_reps and not has_reps:
         raise ValueError("minReps requires reps.")
+    if percent_1rm is not None and (
+        isinstance(percent_1rm, bool)
+        or not isinstance(percent_1rm, (int, float))
+        or not MIN_PERCENT_1RM <= percent_1rm <= MAX_PERCENT_1RM
+    ):
+        raise ValueError(f"percent1RM must be a number between {MIN_PERCENT_1RM} and {MAX_PERCENT_1RM}.")
 
     condition_key = "reps" if has_reps else "time"
     condition_value = float(reps) if has_reps else float(duration_seconds)
@@ -170,6 +183,10 @@ def build_strength_step(
     }
     if min_reps:
         step["isMinReps"] = True
+    if percent_1rm is not None:
+        step["weightValue"] = None
+        step["benchmarkPercentage"] = percent_1rm
+        step["benchmarkKey"] = exercise_name
     return step
 
 
@@ -287,6 +304,8 @@ def _build_simple_step(step: dict[str, Any]) -> dict[str, Any]:
 
     normalized_kind = step_kind.lower()
     if normalized_kind == "exercise":
+        if "weightKg" in step and step.get("percent1RM") is not None:
+            raise ValueError("percent1RM and weightKg are mutually exclusive.")
         return build_strength_step(
             category=step.get("category"),
             exercise_name=step.get("exerciseName"),
@@ -296,6 +315,7 @@ def _build_simple_step(step: dict[str, Any]) -> dict[str, Any]:
             step_type=step.get("stepType", "interval"),
             description=step.get("description"),
             min_reps=bool(step.get("minReps", False)),
+            percent_1rm=step.get("percent1RM"),
         )
 
     if normalized_kind == "rest":

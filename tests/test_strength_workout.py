@@ -526,3 +526,40 @@ def test_packaged_csv_rejects_web_spellings_that_garmin_blanks(category, exercis
     )
     with pytest.raises(ValueError, match="Unknown Garmin exercise pair"):
         validate_strength_exercise_pairs(workout)
+
+
+def test_build_strength_step_with_percent_1rm_sets_benchmark_fields():
+    step = build_strength_step("BENCH_PRESS", "DUMBBELL_BENCH_PRESS", reps=10, percent_1rm=75)
+    assert step["weightValue"] is None
+    assert step["benchmarkPercentage"] == 75
+    assert step["benchmarkKey"] == "DUMBBELL_BENCH_PRESS"
+
+
+def test_build_strength_step_without_percent_has_no_benchmark_keys():
+    step = build_strength_step("BENCH_PRESS", "DUMBBELL_BENCH_PRESS", reps=10, weight_kg=20)
+    assert "benchmarkPercentage" not in step
+    assert "benchmarkKey" not in step
+
+
+@pytest.mark.parametrize("bad", [0, 101, -5, True, "75"])
+def test_build_strength_step_rejects_invalid_percent_1rm(bad):
+    with pytest.raises(ValueError, match="percent1RM"):
+        build_strength_step("BENCH_PRESS", "DUMBBELL_BENCH_PRESS", reps=10, percent_1rm=bad)
+
+
+def _simple_bench_step(**extra):
+    step = {"type": "exercise", "category": "BENCH_PRESS", "exerciseName": "DUMBBELL_BENCH_PRESS", "reps": 10}
+    step.update(extra)
+    return {"name": "t", "steps": [step]}
+
+
+def test_simple_step_rejects_percent_1rm_with_weight_kg():
+    with pytest.raises(ValueError, match="percent1RM.*weightKg"):
+        build_strength_workout_from_simple(_simple_bench_step(weightKg=20, percent1RM=75))
+
+
+def test_simple_step_passes_percent_1rm():
+    payload = build_strength_workout_from_simple(_simple_bench_step(percent1RM=75))
+    step = payload["workoutSegments"][0]["workoutSteps"][0]
+    assert step["benchmarkPercentage"] == 75
+    assert step["weightValue"] is None

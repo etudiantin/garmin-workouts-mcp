@@ -345,6 +345,7 @@ The catalog can be fetched with garth on the `connect` subdomain, without the `/
 
 - **Reps+**: `isMinReps: true` on a reps step means "at least N reps". The MCP sets it from `minReps` in the simple format. Verified live, December 2026: accepted on create and update, returned by `GET /workout-service/workout/{id}`.
 - **Weight types**: `not_set`, `manual` (`weightValue` + `weightUnit`), `benchmark_scaled` (`benchmarkKey` + `benchmarkPercentage`, a percentage of the stored 1RM), `load_category`.
+- **% of 1RM**: a step built in the web editor at 75 % (workout `1RM`, December 2026) reads back as `"weightValue": null, "benchmarkPercentage": 75, "benchmarkKey": "DUMBBELL_BENCH_PRESS"`; `benchmarkKey` is the step's `exerciseName`. The MCP writes this from `percent1RM` in the simple format.
 - **Velocity-based training targets / end conditions**: `velocity.min`, `custom.velocity`, `peak.velocity.min`, `custom.peak.velocity`, `vbt.velocity.zone`, `velocity.loss`, `peak.velocity.loss`, `power.loss`.
 - **Repeat types**: `repeat-iterations` and `repeat-time`.
 
