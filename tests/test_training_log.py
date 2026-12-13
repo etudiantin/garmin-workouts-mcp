@@ -213,3 +213,40 @@ def test_read_only_query_cannot_write_even_through_with(tmp_path):
     tl.connect(path).close()
     with pytest.raises(sqlite3.OperationalError):
         tl.read_only_query(path, "WITH x AS (SELECT 1) DELETE FROM sessions")
+
+
+def test_read_only_query_stops_a_runaway_query(tmp_path):
+    path = tmp_path / "coach.db"
+    tl.connect(path).close()
+    endless = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c"
+    with pytest.raises(ValueError, match="time limit"):
+        tl.read_only_query(path, endless, timeout_s=0.2)
+
+
+@pytest.mark.parametrize("bad", ["12/01/2026", "2026-13-01", "hier"])
+def test_dates_must_be_iso(conn, bad):
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        tl.add_journal(conn, "note", "x", date=bad)
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        tl.sync_activities(conn, _garmin(), since=bad)
+
+
+def test_sync_without_since_only_rereads_recent_weeks(conn):
+    garmin = _garmin()
+    tl.sync_activities(conn, garmin)
+    garmin.activities.insert(0, _activity(4, "FULL BODY S9 - A", "2026-12-14 10:00:00"))
+    garmin.sets_by_id[4] = [_set("ROW", "FACE_PULL", 15, 12500.0)]
+    garmin.activities += [_activity(5, "old 1", "2026-10-01 10:00:00"), _activity(6, "old 2", "2026-09-01 10:00:00")]
+    listed = []
+    original = garmin.__call__
+
+    def spy(endpoint, method="GET", params=None, json=None):
+        if params:
+            listed.append(params["start"])
+        return original(endpoint, method, params, json)
+
+    result = tl.sync_activities(conn, spy, page_size=1)
+
+    assert result["imported"] == 1
+    # stops at the first activity older than the latest known session minus 14 days (index 5)
+    assert max(listed) == 5

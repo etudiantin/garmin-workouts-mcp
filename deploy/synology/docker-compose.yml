@@ -11,6 +11,7 @@ services:
     environment:
       GARTH_HOME: /garth
       COACH_DB_PATH: /data/coach.db
+      TZ: Europe/Paris
       MCP_HOST: "0.0.0.0"
       MCP_PORT: "8001"
       MCP_PATH: "/"

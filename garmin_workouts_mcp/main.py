@@ -460,7 +460,8 @@ def coach_context() -> dict:
 
     Returns the current strategy sections (cycle, programme, contraintes, progression, ...), the
     latest journal entries (felt effort, pain scores, decisions), the latest sessions done on
-    Garmin, and for each recent exercise its best set over its last 3 sessions (weights in kg).
+    Garmin, and for each exercise done in the 8 weeks before the latest session, its best set
+    (heaviest, then most reps) in each of its last 3 sessions (weights in kg).
     last_sync tells when Garmin sessions were last imported: run coach_sync_garmin if it is old.
     """
     with closing(training_log.connect()) as conn:
@@ -512,7 +513,8 @@ def coach_sync_garmin(since: str = None) -> dict:
     Sessions already imported are skipped, so it is safe to call after each session.
 
     Args:
-        since: YYYY-MM-DD; stop at older sessions. Default: go back until the list ends.
+        since: YYYY-MM-DD; stop at older sessions. Default: 14 days before the latest imported
+            session (the whole history on the very first import).
     """
     with closing(training_log.connect()) as conn:
         return training_log.sync_activities(conn, garmin_client.connectapi, since=since)
@@ -524,7 +526,8 @@ def coach_exercise_history(exercise_name: str, limit: int = 10) -> dict:
     Sets done on one exercise, session by session, newest first (weights in kg).
 
     Args:
-        exercise_name: Garmin exerciseName, e.g. "BARBELL_BENCH_PRESS".
+        exercise_name: exact Garmin exerciseName, e.g. "BARBELL_BENCH_PRESS" (find it with
+            search_exercises or in coach_context).
         limit: number of sessions (default 10).
     """
     with closing(training_log.connect()) as conn:
@@ -536,10 +539,12 @@ def coach_query(sql: str) -> dict:
     """
     Run one read-only SELECT on the training log, for analyses (weekly volume, push/pull ratio, ...).
 
-    Tables: strategy(section, content, reason, updated_at), journal(date, kind, text, data JSON,
-    activity_id), sessions(activity_id, workout_id, name, date, start_time, duration_s, avg_hr, max_hr),
-    sets(activity_id, set_index, category, exercise_name, reps, weight_kg, duration_s, step_index),
-    planned(workout_id, name, uploaded_at, payload JSON). At most 500 rows.
+    The query must start with SELECT or WITH (no leading comment). Tables:
+    strategy(id, section, content, reason, updated_at), journal(id, date, kind, text, data JSON,
+    activity_id, created_at), sessions(activity_id, workout_id, name, date, start_time, duration_s,
+    avg_hr, max_hr), sets(activity_id, set_index, category, exercise_name, reps, weight_kg,
+    duration_s, step_index), planned(workout_id, name, uploaded_at, payload JSON).
+    Dates are ISO text (YYYY-MM-DD, or date and time). At most 500 rows, 5 s per query.
     """
     with closing(training_log.connect()):
         pass  # make sure the file and tables exist before opening it read-only

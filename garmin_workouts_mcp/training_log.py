@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from datetime import date, datetime
+import time
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
@@ -17,6 +18,10 @@ LIST_ACTIVITIES_ENDPOINT = "/activitylist-service/activities/search/activities"
 EXERCISE_SETS_ENDPOINT = "/activity-service/activity/{activity_id}/exerciseSets"
 STRENGTH_TYPE_KEY = "strength_training"
 JOURNAL_KINDS = ("ressenti", "douleur", "decision", "reevaluation", "note")
+# Without `since`, a sync re-reads the activity list back to this many days before the latest
+# imported session (late uploads from the watch are still caught).
+SYNC_OVERLAP_DAYS = 14
+QUERY_TIMEOUT_S = 5.0
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS strategy (
@@ -92,6 +97,13 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _iso_date(value: str, label: str) -> str:
+    try:
+        return date.fromisoformat(str(value)).isoformat()
+    except ValueError:
+        raise ValueError(f"{label} must be a date in YYYY-MM-DD format, got {value!r}.") from None
+
+
 def update_strategy(conn: sqlite3.Connection, section: str, content: str, reason: str) -> dict[str, Any]:
     """Store a new version of a strategy section; older versions are kept."""
     section = (section or "").strip().lower()
@@ -140,7 +152,7 @@ def add_journal(
     """Add a dated journal entry (felt effort, pain, decision, reassessment or note)."""
     if kind not in JOURNAL_KINDS:
         raise ValueError(f"kind must be one of {', '.join(JOURNAL_KINDS)}.")
-    entry_date = date or datetime.now().date().isoformat()
+    entry_date = _iso_date(date, "date") if date else datetime.now().date().isoformat()
     with conn:
         cursor = conn.execute(
             "INSERT INTO journal (date, kind, text, data, activity_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -173,8 +185,15 @@ def sync_activities(
     """Import strength activities done on Garmin, with their active sets. Already imported ones are skipped.
 
     The activity list is read newest first and stops at the first activity older than `since`
-    (YYYY-MM-DD). Weights come from Garmin in grams and are stored in kg.
+    (YYYY-MM-DD). Without `since`, it stops SYNC_OVERLAP_DAYS before the latest imported session
+    (the whole history on the first import). Weights come from Garmin in grams and are stored in kg.
     """
+    if since:
+        since = _iso_date(since, "since")
+    else:
+        latest = conn.execute("SELECT MAX(date) FROM sessions WHERE date != ''").fetchone()[0]
+        if latest:
+            since = (date.fromisoformat(latest) - timedelta(days=SYNC_OVERLAP_DAYS)).isoformat()
     known = {row[0] for row in conn.execute("SELECT activity_id FROM sessions")}
     imported: list[str] = []
     start = 0
@@ -344,17 +363,28 @@ def get_context(
     }
 
 
-def read_only_query(path: str | os.PathLike | None, sql: str, max_rows: int = 500) -> dict[str, Any]:
-    """Run one SELECT on a read-only connection to the log."""
+def read_only_query(
+    path: str | os.PathLike | None,
+    sql: str,
+    max_rows: int = 500,
+    timeout_s: float = QUERY_TIMEOUT_S,
+) -> dict[str, Any]:
+    """Run one SELECT on a read-only connection to the log, stopped after `timeout_s` seconds."""
     statement = (sql or "").strip()
     if not statement.upper().startswith(("SELECT", "WITH")):
         raise ValueError("Only SELECT (or WITH ... SELECT) queries are allowed.")
     db_path = Path(path) if path is not None else default_db_path()
     conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+    deadline = time.monotonic() + timeout_s
+    conn.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
     try:
         cursor = conn.execute(statement)
         rows = cursor.fetchmany(max_rows + 1)
         columns = [d[0] for d in cursor.description or []]
+    except sqlite3.OperationalError as error:
+        if time.monotonic() > deadline:
+            raise ValueError(f"Query stopped: time limit of {timeout_s:g} s reached.") from error
+        raise
     finally:
         conn.close()
     return {"columns": columns, "rows": [list(r) for r in rows[:max_rows]], "truncated": len(rows) > max_rows}
