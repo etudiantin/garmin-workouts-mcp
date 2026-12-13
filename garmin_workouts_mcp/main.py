@@ -365,7 +365,14 @@ def build_strength_workout(workout_data: dict, input_format: str) -> dict:
     search_exercises first; an unknown key is rejected with the closest known pairs.
 
     Args:
-        workout_data: Workout payload in either "simple" or "native" format.
+        workout_data: Workout payload in either "simple" or "native" format. Simple format:
+            {"name", "description"?, "steps": [...]}, each step one of
+            {"type": "exercise", "category", "exerciseName", "reps" | "durationSeconds",
+             "weightKg"? | "percent1RM"?, "minReps"?, "stepType"? ("warmup"/"interval"), "description"?},
+            {"type": "rest", "durationSeconds"?} (no duration = lap button),
+            {"type": "repeat", "iterations", "steps": [...], "skipLastRest"?}.
+            percent1RM is the load as a whole percentage (1-255) of the exercise's 1RM saved in
+            Garmin Connect; it cannot be combined with weightKg.
         input_format: Must be either "simple" or "native".
 
     Returns:
@@ -405,7 +412,9 @@ def upload_strength_workout(
 
     Returns:
         workoutId on Garmin Connect; updatedInPlace=true when an existing workout was updated;
-        replacedWorkoutIds for workouts that were deleted.
+        replacedWorkoutIds for workouts that were deleted. After saving, the workout is read back:
+        droppedExercises lists exercise names Garmin silently blanked, droppedPercent1RM lists
+        % of 1RM loads it did not keep, and readBackError is set if the read failed.
     """
     log_payload(workout_data, extract_workout_name(workout_data))
     logger.info("Strength workout data received from client: %s", workout_data)

@@ -10,7 +10,8 @@ An MCP server that allows you to create, list, and manage Garmin Connect workout
 - **Strength native upload**: Upload full Garmin strength workout JSON without dropping category/exercise/weight metadata
 - **Validated exercise whitelist**: 1661 strength exercises across 40 root categories, validated against the live Garmin API
 - **Exercise search**: `search_exercises` finds exact Garmin keys from an English or French name (accents, plurals and small typos tolerated), and filters by category, muscle or equipment. Unknown keys are rejected with the 3 closest known pairs
-- **Read-back check**: after each strength upload the workout is read back; exercise names Garmin silently dropped are reported in `droppedExercises`
+- **Read-back check**: after each strength upload the workout is read back; exercise names Garmin silently dropped are reported in `droppedExercises`, and lost % of 1RM loads in `droppedPercent1RM`
+- **Load as % of 1RM**: `percent1RM` (whole number, 1–255) on a simple exercise step; the watch computes the weight from the 1RM saved in Garmin Connect
 - **Write-API compatibility**: Automatic category/exercise remapping when the Garmin write API rejects fine-grained categories
 - **Idempotent replacement**: Replace existing workouts by name with create-then-delete safety
 - **List workouts**: View all your existing workouts on Garmin Connect

@@ -151,7 +151,7 @@ Behavior:
 6. Return `workoutId` (and `categoryRemaps` when retry remapping was applied)
 7. If `replace_existing=true`, update the first matching strength workout in place (`PUT`, same `workoutId`, schedules kept, `updatedInPlace: true`); if that update fails, create first and then delete. Other matches are deleted and returned in `replacedWorkoutIds`
 8. If deletion cleanup has errors, return `replacementCleanupErrors` without losing the saved workout
-9. Right after saving (before deleting replaced workouts), read the workout back. Exercise names that Garmin stored differently, usually as `""`, are returned in `droppedExercises` (`stepOrder`, `category`, `sentExerciseName`, `storedExerciseName`). If the read fails, the upload still succeeds and `readBackError` explains why
+9. Right after saving (before deleting replaced workouts), read the workout back. Exercise names that Garmin stored differently, usually as `""`, are returned in `droppedExercises` (`stepOrder`, `category`, `sentExerciseName`, `storedExerciseName`). Steps whose % of 1RM load was not kept are returned in `droppedPercent1RM` (`stepOrder`, `exerciseName`, `sentPercent1RM`, `storedPercent1RM`). If the read fails, the upload still succeeds and `readBackError` explains why
 
 ### Adding new Garmin exercises to the whitelist
 
