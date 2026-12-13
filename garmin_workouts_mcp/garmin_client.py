@@ -11,16 +11,16 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from importlib import metadata
-from typing import Any, Callable
+from typing import Any
 
 import garth
 from garth.exc import GarthHTTPError
 
-from . import __version__
+from . import __version__, endpoints
 
 DEFAULT_GARTH_HOME = "~/.garth"
-PROFILE_ENDPOINT = "/userprofile-service/socialProfile"
 
 _logger = logging.getLogger(__name__)
 
@@ -45,6 +45,20 @@ class GarminApiError(Exception):
         except Exception:
             self.body = getattr(response, "text", None)
         super().__init__(f"{original} | status={self.status_code} | body={self.body}")
+
+
+def format_error(error: Exception) -> str:
+    """Error text, with Garmin's HTTP status and response body when the error carries them."""
+    if isinstance(error, GarminApiError):
+        return str(error)  # already carries status and body
+    response = getattr(getattr(error, "error", None), "response", None)
+    if response is None:
+        return str(error)
+    try:
+        body: Any = response.json()
+    except Exception:
+        body = response.text
+    return f"{error} | status={response.status_code} | body={body}"
 
 
 def garth_home() -> str:
@@ -143,7 +157,7 @@ def session_status() -> dict[str, Any]:
         },
     }
     try:
-        profile = connectapi(PROFILE_ENDPOINT)
+        profile = connectapi(endpoints.SOCIAL_PROFILE)
     except Exception as error:
         status.update(connected=False, error=str(error))
         return status

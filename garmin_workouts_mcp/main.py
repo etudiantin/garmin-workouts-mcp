@@ -1,61 +1,33 @@
-from fastmcp import FastMCP
-import sys
+"""MCP server: the tools exposed to the client, each a thin layer over the modules of this package."""
+from __future__ import annotations
+
 import logging
+import sys
 from contextlib import closing
 from datetime import datetime
+
+from fastmcp import FastMCP
+
+from . import endpoints, garmin_client, training_log
+from .exercise_search import load_exercise_index
+from .exercise_search import search_exercises as _search_exercises
 from .garmin_workout import make_payload
+from .payload_logger import extract_workout_name, log_payload
+from .strength_upload_service import upload_strength_workout_payload
 from .strength_workout import (
     build_strength_workout_from_simple,
     prepare_strength_workout_payload,
 )
-from .strength_upload_service import LIST_WORKOUTS_PARAMS, upload_strength_workout_payload
-from .payload_logger import extract_workout_name, log_payload
-from . import garmin_client
-from . import training_log
-from .exercise_search import load_exercise_index, search_exercises as _search_exercises
 
-LIST_WORKOUTS_ENDPOINT = "/workout-service/workouts"
-GET_WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
-DELETE_WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
-GET_ACTIVITY_ENDPOINT = "/activity-service/activity/{activity_id}"
-GET_ACTIVITY_WEATHER_ENDPOINT = "/activity-service/activity/{activity_id}/weather"
-LIST_ACTIVITIES_ENDPOINT = "/activitylist-service/activities/search/activities"
-CREATE_WORKOUT_ENDPOINT = "/workout-service/workout"
-SCHEDULE_WORKOUT_ENDPOINT = "/workout-service/schedule/{workout_id}"
-LIST_SCHEDULED_WORKOUTS_ENDPOINT = "/workout-service/schedule/workoutScheduleByPeriod"
-UNSCHEDULE_WORKOUT_ENDPOINT = "/workout-service/schedule/{schedule_id}"
-CALENDAR_WEEK_ENDPOINT = "/calendar-service/year/{year}/month/{month}/day/{day}/start/{start}"
-CALENDAR_MONTH_ENDPOINT = "/calendar-service/year/{year}/month/{month}"
-
-# Set up logging
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    stream=sys.stderr
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    stream=sys.stderr,
 )
 logger = logging.getLogger(__name__)
 
 mcp = FastMCP(name="GarminConnectWorkoutsServer")
 
-
-def _format_garth_error(error: Exception) -> str:
-    """
-    Add HTTP status/body details when available from garth exceptions.
-    """
-    if isinstance(error, garmin_client.GarminApiError):
-        return str(error)  # already carries status and body
-    http_error = getattr(error, "error", None)
-    response = getattr(http_error, "response", None)
-
-    if response is None:
-        return str(error)
-
-    try:
-        error_body = response.json()
-    except Exception:
-        error_body = response.text
-
-    return f"{error} | status={response.status_code} | body={error_body}"
 
 @mcp.tool
 def list_workouts() -> dict:
@@ -65,7 +37,7 @@ def list_workouts() -> dict:
     Returns:
         A dictionary containing a list of workouts.
     """
-    workouts = garmin_client.connectapi(LIST_WORKOUTS_ENDPOINT, params=LIST_WORKOUTS_PARAMS)
+    workouts = garmin_client.connectapi(endpoints.LIST_WORKOUTS, params=endpoints.LIST_WORKOUTS_PARAMS)
     return {"workouts": workouts}
 
 @mcp.tool
@@ -79,7 +51,7 @@ def get_workout(workout_id: str) -> dict:
     Returns:
         Workout details as a dictionary.
     """
-    endpoint = GET_WORKOUT_ENDPOINT.format(workout_id=workout_id)
+    endpoint = endpoints.WORKOUT.format(workout_id=workout_id)
     workout = garmin_client.connectapi(endpoint)
     return {"workout": workout}
 
@@ -94,12 +66,17 @@ def get_activity(activity_id: str) -> dict:
     Returns:
         Activity details as a dictionary.
     """
-    endpoint = GET_ACTIVITY_ENDPOINT.format(activity_id=activity_id)
+    endpoint = endpoints.ACTIVITY.format(activity_id=activity_id)
     activity = garmin_client.connectapi(endpoint)
     return {"activity": activity}
 
 @mcp.tool
-def list_activities(limit: int = 20, start: int = 0, activityType: str = None, search: str = None) -> dict:
+def list_activities(
+    limit: int = 20,
+    start: int = 0,
+    activityType: str | None = None,
+    search: str | None = None,
+) -> dict:
     """
     List activities (completed runs, rides, swims, etc.) from Garmin Connect.
 
@@ -129,7 +106,7 @@ def list_activities(limit: int = 20, start: int = 0, activityType: str = None, s
     if search is not None:
         params["search"] = search
 
-    activities = garmin_client.connectapi(LIST_ACTIVITIES_ENDPOINT, "GET", params=params)
+    activities = garmin_client.connectapi(endpoints.LIST_ACTIVITIES, "GET", params=params)
     return {"activities": activities}
 
 @mcp.tool
@@ -143,7 +120,7 @@ def get_activity_weather(activity_id: str) -> dict:
     Returns:
         Weather details as a dictionary containing temperature, conditions, etc.
     """
-    endpoint = GET_ACTIVITY_WEATHER_ENDPOINT.format(activity_id=activity_id)
+    endpoint = endpoints.ACTIVITY_WEATHER.format(activity_id=activity_id)
     weather = garmin_client.connectapi(endpoint)
     return {"weather": weather}
 
@@ -168,13 +145,13 @@ def schedule_workout(workout_id: str, date: str) -> dict:
     try:
         datetime.strptime(date, "%Y-%m-%d")
     except ValueError:
-        raise ValueError("Date must be in ISO format (YYYY-MM-DD)")
+        raise ValueError("Date must be in ISO format (YYYY-MM-DD)") from None
 
     payload = {
         "date": date,
     }
 
-    endpoint = SCHEDULE_WORKOUT_ENDPOINT.format(workout_id=workout_id)
+    endpoint = endpoints.SCHEDULE_WORKOUT.format(workout_id=workout_id)
     result = garmin_client.connectapi(endpoint, method="POST", json=payload)
     workout_scheduled_id = result.get("workoutScheduleId")
     if workout_scheduled_id is None:
@@ -202,12 +179,12 @@ def list_scheduled_workouts(start_date: str, end_date: str) -> dict:
         start = datetime.strptime(start_date, "%Y-%m-%d")
         end = datetime.strptime(end_date, "%Y-%m-%d")
     except ValueError:
-        raise ValueError("Dates must be in ISO format (YYYY-MM-DD)")
+        raise ValueError("Dates must be in ISO format (YYYY-MM-DD)") from None
     if start > end:
         raise ValueError("start_date must be on or before end_date")
 
     scheduled = garmin_client.connectapi(
-        LIST_SCHEDULED_WORKOUTS_ENDPOINT,
+        endpoints.LIST_SCHEDULED_WORKOUTS,
         params={"startDate": start_date, "endDate": end_date},
     )
     return {"scheduledWorkouts": scheduled}
@@ -223,12 +200,12 @@ def unschedule_workout(schedule_id: str) -> bool:
     Returns:
         True when the schedule entry was removed. On failure the error explains why.
     """
-    endpoint = UNSCHEDULE_WORKOUT_ENDPOINT.format(schedule_id=schedule_id)
+    endpoint = endpoints.UNSCHEDULE_WORKOUT.format(schedule_id=schedule_id)
     try:
         garmin_client.connectapi(endpoint, method="DELETE")
     except Exception as e:
         logger.error("Failed to remove workout schedule %s: %s", schedule_id, e)
-        raise Exception(f"Failed to remove workout schedule {schedule_id}: {_format_garth_error(e)}") from e
+        raise Exception(f"Failed to remove workout schedule {schedule_id}: {garmin_client.format_error(e)}") from e
     logger.info("Workout schedule %s removed", schedule_id)
     return True
 
@@ -243,13 +220,13 @@ def delete_workout(workout_id: str) -> bool:
     Returns:
         True when the workout was deleted. On failure the error explains why.
     """
-    endpoint = DELETE_WORKOUT_ENDPOINT.format(workout_id=workout_id)
+    endpoint = endpoints.WORKOUT.format(workout_id=workout_id)
 
     try:
         garmin_client.connectapi(endpoint, method="DELETE")
     except Exception as e:
         logger.error("Failed to delete workout %s: %s", workout_id, e)
-        raise Exception(f"Failed to delete workout {workout_id}: {_format_garth_error(e)}") from e
+        raise Exception(f"Failed to delete workout {workout_id}: {garmin_client.format_error(e)}") from e
     logger.info("Workout %s deleted successfully", workout_id)
     return True
 
@@ -259,7 +236,8 @@ def upload_workout(workout_data: dict) -> dict:
     Uploads a structured workout to Garmin Connect.
 
     Args:
-        workout_data: Workout data in JSON format to upload. Use the `generate_workout_data_prompt` tool to create a prompt for the LLM to generate this data.
+        workout_data: Workout data in JSON format to upload. Use the `generate_workout_data_prompt` tool
+            to create a prompt for the LLM to generate this data.
 
     Returns:
         The uploaded workout's ID on Garmin Connect.
@@ -268,7 +246,7 @@ def upload_workout(workout_data: dict) -> dict:
         Exception: If the upload fails or the workout ID is not returned.
     """
 
-    logger.info("Workout data received from client: %s", workout_data)
+    logger.debug("Workout data received from client: %s", workout_data)
 
     if not isinstance(workout_data, dict):
         raise ValueError("workout_data must be an object.")
@@ -282,30 +260,19 @@ def upload_workout(workout_data: dict) -> dict:
             )
         raise ValueError("upload_workout requires root field 'type'.")
 
+    payload = make_payload(workout_data)  # input errors surface as ValueError, before any upload
+    logger.debug("Payload to be sent to Garmin Connect: %s", payload)
+
     try:
-        # Convert to Garmin payload format
-        payload = make_payload(workout_data)
-
-        # logging the payload for debugging
-        logger.info("Payload to be sent to Garmin Connect: %s", payload)
-
-        # Create workout on Garmin Connect
-        result = garmin_client.connectapi("/workout-service/workout", method="POST", json=payload)
-
-        # logging the result for debugging
-        logger.info("Response from Garmin Connect: %s", result)
-
-        workout_id = result.get("workoutId")
-
-        if workout_id is None:
-            raise Exception("No workout ID returned")
-
-        return {"workoutId": str(workout_id)}
-
-    except ValueError:
-        raise
+        result = garmin_client.connectapi(endpoints.CREATE_WORKOUT, method="POST", json=payload)
     except Exception as e:
-        raise Exception(f"Failed to upload workout to Garmin Connect: {_format_garth_error(e)}")
+        raise Exception(f"Failed to upload workout to Garmin Connect: {garmin_client.format_error(e)}") from e
+    logger.debug("Response from Garmin Connect: %s", result)
+
+    workout_id = (result or {}).get("workoutId")
+    if workout_id is None:
+        raise Exception(f"Failed to upload workout to Garmin Connect: No workout ID returned ({result})")
+    return {"workoutId": str(workout_id)}
 
 
 @mcp.tool
@@ -323,10 +290,10 @@ def garmin_status() -> dict:
 
 @mcp.tool
 def search_exercises(
-    query: str = None,
-    category: str = None,
-    muscle: str = None,
-    equipment: str = None,
+    query: str | None = None,
+    category: str | None = None,
+    muscle: str | None = None,
+    equipment: str | None = None,
     limit: int = 20,
 ) -> dict:
     """
@@ -419,7 +386,6 @@ def upload_strength_workout(
         % of 1RM loads it did not keep, and readBackError is set if the read failed.
     """
     log_payload(workout_data, extract_workout_name(workout_data))
-    logger.info("Strength workout data received from client: %s", workout_data)
 
     if isinstance(workout_data, dict) and "workout" in workout_data and "workoutName" not in workout_data:
         nested_workout = workout_data.get("workout")
@@ -427,14 +393,14 @@ def upload_strength_workout(
             workout_data = nested_workout
 
     payload = prepare_strength_workout_payload(workout_data)
-    logger.info("Strength workout payload to be sent to Garmin Connect: %s", payload)
+    logger.debug("Strength workout payload to be sent to Garmin Connect: %s", payload)
 
     result = upload_strength_workout_payload(
         payload,
         replace_existing=replace_existing,
         name_match_mode=name_match_mode,
         connectapi_fn=garmin_client.connectapi,
-        format_error=_format_garth_error,
+        format_error=garmin_client.format_error,
         logger=logger,
     )
     _record_planned_workout(result, payload)
@@ -477,7 +443,7 @@ def coach_update_strategy(section: str, content: str, reason: str) -> dict:
         section: e.g. "objectifs", "cycle" (name, start date, phase, week), "programme" (prescribed
             sessions), "contraintes" (shoulder stage, ceilings), "progression" (next load jumps), "notes".
         content: the full new text of the section (markdown), not a diff.
-        reason: why it changes (decision, reassessment, Pierre's request).
+        reason: why it changes (decision, reassessment, the athlete's request).
     """
     with closing(training_log.connect()) as conn:
         return training_log.update_strategy(conn, section, content, reason)
@@ -487,9 +453,9 @@ def coach_update_strategy(section: str, content: str, reason: str) -> dict:
 def coach_log(
     kind: str,
     text: str,
-    date: str = None,
-    activity_id: int = None,
-    data: dict = None,
+    date: str | None = None,
+    activity_id: int | None = None,
+    data: dict | None = None,
 ) -> dict:
     """
     Add a dated entry to the training journal.
@@ -506,7 +472,7 @@ def coach_log(
 
 
 @mcp.tool
-def coach_sync_garmin(since: str = None) -> dict:
+def coach_sync_garmin(since: str | None = None) -> dict:
     """
     Import strength sessions done on Garmin into the training log, with every set (reps, weight in kg).
 
@@ -551,7 +517,7 @@ def coach_query(sql: str) -> dict:
     return training_log.read_only_query(None, sql)
 
 @mcp.tool
-def get_calendar(year: int, month: int, day: int = None, start: int = 1) -> dict:
+def get_calendar(year: int, month: int, day: int | None = None, start: int = 1) -> dict:
     """
     Get calendar data from Garmin Connect for different time periods.
 
@@ -589,20 +555,20 @@ def get_calendar(year: int, month: int, day: int = None, start: int = 1) -> dict
         try:
             datetime(year, month, day)
         except ValueError:
-            raise ValueError(f"Invalid date: {year}-{month:02d}-{day:02d}")
+            raise ValueError(f"Invalid date: {year}-{month:02d}-{day:02d}") from None
 
     # Convert month from 1-based (human readable) to 0-based (Garmin API)
     garmin_month = month - 1
 
     if day is not None:
         # Weekly view
-        endpoint = CALENDAR_WEEK_ENDPOINT.format(
+        endpoint = endpoints.CALENDAR_WEEK.format(
             year=year, month=garmin_month, day=day, start=start
         )
         view_type = "week"
     else:
         # Monthly view (default)
-        endpoint = CALENDAR_MONTH_ENDPOINT.format(
+        endpoint = endpoints.CALENDAR_MONTH.format(
             year=year, month=garmin_month
         )
         view_type = "month"

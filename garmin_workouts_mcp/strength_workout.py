@@ -6,8 +6,9 @@ import difflib
 import json
 import os
 from functools import lru_cache
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 
 STRENGTH_SPORT_TYPE = {
@@ -45,35 +46,28 @@ CSV_ENV_NAME = "GARMIN_STRENGTH_EXERCISES_CSV"
 CATEGORY_MAPPING_ENV_NAME = "GARMIN_STRENGTH_CATEGORY_MAPPING"
 EXERCISE_MAPPING_ENV_NAME = "GARMIN_STRENGTH_EXERCISE_MAPPING"
 MAPPING_FILE_ENV_NAME = "GARMIN_STRENGTH_MAPPING_FILE"
+# Shown in error guidance; the file itself is found next to this module.
 DEFAULT_MAPPING_FILENAME = "garmin_workouts_mcp/config/strength_mapping.json"
-PACKAGE_MAPPING_FILENAME = "config/strength_mapping.json"
-LEGACY_REPO_MAPPING_FILENAME = "config/strength_mapping.json"
+PACKAGE_MAPPING_PATH = Path(__file__).resolve().parent / "config" / "strength_mapping.json"
 SUPPORTED_STRENGTH_STEP_TYPES = {"ExecutableStepDTO", "RepeatGroupDTO"}
 
 
 def _resolve_strength_mapping_path(mapping_path: str | None = None) -> Path | None:
+    """The remap file to use: the given path, else $GARMIN_STRENGTH_MAPPING_FILE, else the packaged one."""
     if mapping_path:
         path = Path(mapping_path).expanduser()
     elif os.environ.get(MAPPING_FILE_ENV_NAME):
         path = Path(os.environ[MAPPING_FILE_ENV_NAME]).expanduser()
     else:
-        package_root = Path(__file__).resolve().parent
-        path = package_root / PACKAGE_MAPPING_FILENAME
-        if not path.exists() or not path.is_file():
-            # Backward compatibility with legacy repo layout.
-            legacy_repo_root = package_root.parent
-            path = legacy_repo_root / LEGACY_REPO_MAPPING_FILENAME
-
-    if not path.exists() or not path.is_file():
-        return None
-    return path
+        path = PACKAGE_MAPPING_PATH
+    return path if path.is_file() else None
 
 
 @lru_cache(maxsize=4)
 def _load_strength_mappings_from_file(
     mapping_path: str,
 ) -> tuple[dict[str, str], dict[tuple[str, str], str]]:
-    with open(mapping_path, "r", encoding="utf-8") as f:
+    with open(mapping_path, encoding="utf-8") as f:
         data = json.load(f)
 
     if not isinstance(data, dict):
@@ -736,7 +730,7 @@ def _resolve_exercise_csv_path(csv_path: str | None = None) -> Path:
 @lru_cache(maxsize=8)
 def _load_exercise_pairs(csv_path: str) -> set[tuple[str, str]]:
     try:
-        with open(csv_path, "r", encoding="utf-8", newline="") as csv_handle:
+        with open(csv_path, encoding="utf-8", newline="") as csv_handle:
             reader = csv.DictReader(csv_handle)
             if not reader.fieldnames:
                 raise ValueError("Exercise CSV is empty.")

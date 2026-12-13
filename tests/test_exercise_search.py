@@ -123,12 +123,12 @@ def test_filters_combine_with_query(index):
 
 
 def test_unknown_muscle_lists_valid_values(index):
-    with pytest.raises(ValueError, match="Unknown muscle 'wings'.*CHEST"):
+    with pytest.raises(ValueError, match=r"Unknown muscle 'wings'.*CHEST"):
         search_exercises(index, muscle="wings")
 
 
 def test_unknown_equipment_lists_valid_values(index):
-    with pytest.raises(ValueError, match="Unknown equipment 'spoon'.*DUMBBELL"):
+    with pytest.raises(ValueError, match=r"Unknown equipment 'spoon'.*DUMBBELL"):
         search_exercises(index, equipment="spoon")
 
 

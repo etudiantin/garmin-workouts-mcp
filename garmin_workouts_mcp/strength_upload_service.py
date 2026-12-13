@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
-from . import garmin_client
+from . import endpoints, garmin_client
 from .strength_workout import (
     CATEGORY_MAPPING_ENV_NAME,
     DEFAULT_MAPPING_FILENAME,
@@ -14,34 +15,10 @@ from .strength_workout import (
     remap_strength_exercises,
 )
 
-LIST_WORKOUTS_ENDPOINT = "/workout-service/workouts"
-# Same query as the Garmin Connect web app, so the whole list is requested explicitly.
-LIST_WORKOUTS_PARAMS = {"start": 1, "limit": 9999, "myWorkoutsOnly": True}
-GET_WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
-DELETE_WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
-CREATE_WORKOUT_ENDPOINT = "/workout-service/workout"
-UPDATE_WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
 STRENGTH_SPORT_TYPE_KEY = "strength_training"
 
 ConnectApiFn = Callable[..., Any]
 FormatErrorFn = Callable[[Exception], str]
-
-
-def _default_format_error(error: Exception) -> str:
-    if isinstance(error, garmin_client.GarminApiError):
-        return str(error)  # already carries status and body
-    http_error = getattr(error, "error", None)
-    response = getattr(http_error, "response", None)
-
-    if response is None:
-        return str(error)
-
-    try:
-        error_body: Any = response.json()
-    except Exception:
-        error_body = response.text
-
-    return f"{error} | status={response.status_code} | body={error_body}"
 
 
 def _extract_garth_error_details(error: Exception) -> tuple[int | None, Any]:
@@ -108,7 +85,7 @@ def find_dropped_exercises(sent_workout: dict[str, Any], stored_workout: dict[st
     dropped: list[dict[str, Any]] = []
     sent_steps = list(_iter_strength_executable_steps(sent_workout))
     stored_steps = list(_iter_strength_executable_steps(stored_workout))
-    for sent_step, stored_step in zip(sent_steps, stored_steps):
+    for sent_step, stored_step in zip(sent_steps, stored_steps, strict=False):
         sent_name = sent_step.get("exerciseName")
         if not sent_name:
             continue
@@ -133,7 +110,7 @@ def find_dropped_percentages(sent_workout: dict[str, Any], stored_workout: dict[
     dropped: list[dict[str, Any]] = []
     sent_steps = list(_iter_strength_executable_steps(sent_workout))
     stored_steps = list(_iter_strength_executable_steps(stored_workout))
-    for sent_step, stored_step in zip(sent_steps, stored_steps):
+    for sent_step, stored_step in zip(sent_steps, stored_steps, strict=False):
         sent_percent = sent_step.get("benchmarkPercentage")
         if sent_percent is None:
             continue
@@ -187,7 +164,7 @@ def _workout_matches_sport_type(
         workout_id = workout.get("workoutId")
         if workout_id is None:
             return False
-        endpoint = GET_WORKOUT_ENDPOINT.format(workout_id=workout_id)
+        endpoint = endpoints.WORKOUT.format(workout_id=workout_id)
         try:
             workout_details = connectapi_fn(endpoint)
         except Exception as inspect_error:
@@ -219,7 +196,7 @@ def _find_workouts_by_name(
     if not normalized_target:
         return []
 
-    workouts = connectapi_fn(LIST_WORKOUTS_ENDPOINT, params=LIST_WORKOUTS_PARAMS)
+    workouts = connectapi_fn(endpoints.LIST_WORKOUTS, params=endpoints.LIST_WORKOUTS_PARAMS)
     if not isinstance(workouts, list):
         return []
 
@@ -266,7 +243,7 @@ def _delete_workouts(
         workout_id = str(workout_id)
         if created_workout_id is not None and workout_id == created_workout_id:
             continue
-        endpoint = DELETE_WORKOUT_ENDPOINT.format(workout_id=workout_id)
+        endpoint = endpoints.WORKOUT.format(workout_id=workout_id)
         try:
             connectapi_fn(endpoint, method="DELETE")
             replaced_ids.append(workout_id)
@@ -367,8 +344,15 @@ def upload_strength_workout_payload(
     format_error: FormatErrorFn | None = None,
     logger: logging.Logger | None = None,
 ) -> dict[str, Any]:
+    """Save a validated strength workout on Garmin Connect and check what Garmin kept.
+
+    With replace_existing, the first strength workout with the same name is updated in place
+    and any other match is deleted once the save succeeded. A "400 Invalid category" answer is
+    retried once with the configured remaps. The saved workout is then read back to report
+    dropped exercise names and % of 1RM loads.
+    """
     connectapi_fn = connectapi_fn or garmin_client.connectapi
-    format_error = format_error or _default_format_error
+    format_error = format_error or garmin_client.format_error
     logger = logger or logging.getLogger(__name__)
 
     replacement_candidates: list[dict[str, Any]] = []
@@ -399,8 +383,8 @@ def upload_strength_workout_payload(
     updated_in_place = False
 
     def _create_strength_workout(request_payload: dict[str, Any]) -> str:
-        result = connectapi_fn(CREATE_WORKOUT_ENDPOINT, method="POST", json=request_payload)
-        logger.info("Response from Garmin Connect for strength workout: %s", result)
+        result = connectapi_fn(endpoints.CREATE_WORKOUT, method="POST", json=request_payload)
+        logger.debug("Response from Garmin Connect for strength workout: %s", result)
 
         workout_id = result.get("workoutId")
         if workout_id is None:
@@ -415,7 +399,7 @@ def upload_strength_workout_payload(
         """
         nonlocal updated_in_place
         if update_target_id is not None:
-            endpoint = UPDATE_WORKOUT_ENDPOINT.format(workout_id=update_target_id)
+            endpoint = endpoints.WORKOUT.format(workout_id=update_target_id)
             try:
                 connectapi_fn(
                     endpoint,
@@ -437,7 +421,7 @@ def upload_strength_workout_payload(
 
     def _verify_read_back(workout_id: str, sent_payload: dict[str, Any], response: dict[str, Any]) -> None:
         """Read the saved workout back and report exercise names or % of 1RM loads Garmin lost."""
-        endpoint = GET_WORKOUT_ENDPOINT.format(workout_id=workout_id)
+        endpoint = endpoints.WORKOUT.format(workout_id=workout_id)
         try:
             stored = connectapi_fn(endpoint)
         except Exception as read_error:
@@ -493,7 +477,7 @@ def upload_strength_workout_payload(
         if not _is_invalid_category_error(first_error):
             raise Exception(
                 f"Failed to upload strength workout to Garmin Connect: {format_error(first_error)}"
-            )
+            ) from first_error
 
         remapped_payload, applied_exercise_mappings_pre = remap_strength_exercises(payload)
         remapped_payload, applied_category_mappings = remap_strength_categories(remapped_payload)
@@ -513,7 +497,7 @@ def upload_strength_workout_payload(
             raise Exception(
                 "Failed to upload strength workout to Garmin Connect: "
                 f"{format_error(first_error)} | guidance={guidance}"
-            )
+            ) from first_error
 
         logger.warning(
             "Retrying strength upload with category remapping after invalid category error. Applied mappings: %s",
@@ -531,4 +515,4 @@ def upload_strength_workout_payload(
                 f"remapped_attempt={format_error(remap_error)} | "
                 f"applied_mappings={applied_mappings} | "
                 f"guidance={guidance}"
-            )
+            ) from remap_error

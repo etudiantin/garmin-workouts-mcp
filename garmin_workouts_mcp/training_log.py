@@ -11,11 +11,12 @@ import os
 import sqlite3
 import time
 from datetime import date, datetime, timedelta
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-LIST_ACTIVITIES_ENDPOINT = "/activitylist-service/activities/search/activities"
-EXERCISE_SETS_ENDPOINT = "/activity-service/activity/{activity_id}/exerciseSets"
+from . import endpoints
+
 STRENGTH_TYPE_KEY = "strength_training"
 JOURNAL_KINDS = ("ressenti", "douleur", "decision", "reevaluation", "note")
 # Without `since`, a sync re-reads the activity list back to this many days before the latest
@@ -199,7 +200,7 @@ def sync_activities(
     start = 0
     while True:
         page = connectapi_fn(
-            LIST_ACTIVITIES_ENDPOINT,
+            endpoints.LIST_ACTIVITIES,
             "GET",
             params={"start": start, "limit": page_size, "activityType": "fitness_equipment"},
         ) or []
@@ -226,9 +227,15 @@ def sync_activities(
     return {"imported": len(imported), "sessions": imported}
 
 
-def _import_activity(conn: sqlite3.Connection, connectapi_fn: Callable[..., Any], activity: dict, activity_date: str) -> None:
+def _import_activity(
+    conn: sqlite3.Connection,
+    connectapi_fn: Callable[..., Any],
+    activity: dict[str, Any],
+    activity_date: str,
+) -> None:
+    """Store one Garmin activity and its active sets (weights converted from grams to kg)."""
     activity_id = activity["activityId"]
-    detail = connectapi_fn(EXERCISE_SETS_ENDPOINT.format(activity_id=activity_id)) or {}
+    detail = connectapi_fn(endpoints.ACTIVITY_EXERCISE_SETS.format(activity_id=activity_id)) or {}
     active_sets = [s for s in detail.get("exerciseSets") or [] if s.get("setType") == "ACTIVE"]
     with conn:
         conn.execute(

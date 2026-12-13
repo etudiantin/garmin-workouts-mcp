@@ -90,7 +90,7 @@ def load_exercise_index(csv_path: str | None = None, metadata_path: str | None =
                 "equipment": meta["equipment"] if meta else None,
             }
             names = [_match_form(result["name_en"]), _match_form(result["name_fr"]), _match_form(name)]
-            haystack = " ".join(names + [_match_form(category)])
+            haystack = " ".join([*names, _match_form(category)])
             rows.append({"result": result, "names": names, "haystack": haystack, "words": set(haystack.split())})
 
     muscles = {m for meta in metadata.values() for m in meta["primaryMuscles"] + meta["secondaryMuscles"]}
@@ -164,7 +164,12 @@ def search_exercises(
         if match is None:
             continue
         score, exact = match
-        name_rank = 0 if normalized_query in row["names"] else 1 if any(n.startswith(normalized_query) for n in row["names"]) else 2
+        if normalized_query in row["names"]:
+            name_rank = 0
+        elif any(name.startswith(normalized_query) for name in row["names"]):
+            name_rank = 1
+        else:
+            name_rank = 2
         scored.append((not exact, -score, name_rank, len(row["names"][0]), row["result"]["exerciseName"], row))
 
     # When some exercises contain every word, approximate matches are noise.

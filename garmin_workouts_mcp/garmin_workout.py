@@ -1,4 +1,4 @@
-from typing import List, Tuple
+"""Convert the simplified cardio workout schema (used by upload_workout) into Garmin's payload."""
 
 
 # Sport type mapping
@@ -119,7 +119,7 @@ def get_sport_type(sport_type_key: str) -> dict:
     return sport_type
 
 
-def process_steps(steps_array: List[dict], step_order: int) -> dict:
+def process_steps(steps_array: list[dict], step_order: int) -> dict:
     """
     Recursively processes an array of steps.
 
@@ -335,7 +335,7 @@ def convert_target_values(step: dict, target_type_key: str) -> dict:
     return {"targetValueOne": target_value_one, "targetValueTwo": target_value_two}
 
 
-def calculate_value_range(value: float, target_type_key: str) -> Tuple[float, float]:
+def calculate_value_range(value: float, target_type_key: str) -> tuple[float, float]:
     """
     Calculates the value range for a target based on the target type.
 
@@ -351,7 +351,7 @@ def calculate_value_range(value: float, target_type_key: str) -> Tuple[float, fl
     return (value * 0.95, value * 1.05)
 
 
-def calculate_pace_range(pace: float) -> Tuple[float, float]:
+def calculate_pace_range(pace: float) -> tuple[float, float]:
     """
     Calculates the pace range based on the target pace.
 
@@ -391,7 +391,7 @@ def convert_value_to_unit(value: float, unit: str) -> float:
     return value
 
 
-def calculate_estimated_duration(workout_segments: List[dict]) -> int:
+def calculate_estimated_duration(workout_segments: list[dict]) -> int:
     """
     Calculates the estimated duration of a workout based on its segments and steps.
 
@@ -401,27 +401,11 @@ def calculate_estimated_duration(workout_segments: List[dict]) -> int:
     Returns:
         The estimated duration of the workout in seconds
     """
-    duration = 0
     sport_type = workout_segments[0]["sportType"]["sportTypeKey"] if workout_segments else "running"
-
-    for segment in workout_segments:
-        for step in segment["workoutSteps"]:
-            if step["type"] == "ExecutableStepDTO":
-                if step["endCondition"]["conditionTypeKey"] == "distance":
-                    # For distance-based steps, estimate duration based on pace
-                    duration += estimate_step_duration(step, sport_type)
-                else:
-                    # For time-based steps, use the step duration directly
-                    duration += step["endConditionValue"]
-            elif step["type"] == "RepeatGroupDTO":
-                # Create a fake segment containing just the child steps of the repeat
-                child_steps_duration = calculate_steps_duration(step["workoutSteps"], sport_type)
-                duration += step["numberOfIterations"] * child_steps_duration
-
-    return int(duration)
+    return int(sum(calculate_steps_duration(segment["workoutSteps"], sport_type) for segment in workout_segments))
 
 
-def calculate_steps_duration(steps: List[dict], sport_type: str) -> int:
+def calculate_steps_duration(steps: list[dict], sport_type: str) -> int:
     """
     Calculates the duration for an array of steps.
 

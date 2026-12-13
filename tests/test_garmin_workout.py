@@ -37,15 +37,15 @@ def test_process_regular_step_non_numeric_duration():
         process_regular_step({"stepType": "run", "stepDuration": "abc"}, 1)
 
 def test_process_repeat_step_missing_iterations():
-    with pytest.raises(ValueError, match="Invalid or missing numberOfIterations for repeat step."):
+    with pytest.raises(ValueError, match=r"Invalid or missing numberOfIterations for repeat step."):
         process_repeat_step({"numberOfIterations": 0, "steps": []}, 1)
 
 def test_process_step_repeat_missing_iterations_reports_repeat_error():
-    with pytest.raises(ValueError, match="Invalid or missing numberOfIterations for repeat step."):
+    with pytest.raises(ValueError, match=r"Invalid or missing numberOfIterations for repeat step."):
         process_step({"stepType": "repeat", "numberOfIterations": 0, "steps": []}, 1)
 
 def test_process_step_repeat_shape_without_step_type_reports_repeat_error():
-    with pytest.raises(ValueError, match="Invalid or missing numberOfIterations for repeat step."):
+    with pytest.raises(ValueError, match=r"Invalid or missing numberOfIterations for repeat step."):
         process_step({"numberOfIterations": 0, "steps": []}, 1)
 
 def test_process_target_unsupported_type():

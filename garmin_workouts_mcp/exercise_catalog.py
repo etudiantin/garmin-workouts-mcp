@@ -20,10 +20,11 @@ import csv
 import json
 import os
 import sys
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
-from . import garmin_client
+from . import endpoints, garmin_client
 from .strength_workout import (
     _load_exercise_pairs,
     _resolve_exercise_csv_path,
@@ -39,8 +40,6 @@ CATALOG_PATH = "/web-data/exercises/exerciseToEquipments.json"
 LABELS_EN_PATH = "/web-translations/exercise_types/exercise_types.properties"
 LABELS_FR_PATH = "/web-translations/exercise_types/exercise_types_fr.properties"
 DEFAULT_METADATA_PATH = Path(__file__).resolve().parent / "data" / "garmin_exercise_metadata.json"
-CREATE_WORKOUT_ENDPOINT = "/workout-service/workout"
-WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
 
 # Yoga (POSE) and Pilates (MOVE) are not strength exercises. Cardio machines (ELLIPTICAL,
 # INDOOR_BIKE, RUN, ...) are probed: they serve as warm-up steps in strength workouts.
@@ -119,8 +118,8 @@ def _probe_batch(pairs: list[Pair], connectapi_fn: Callable[..., Any]) -> dict[P
 
     Raises if Garmin refuses to create the workout.
     """
-    created = connectapi_fn(CREATE_WORKOUT_ENDPOINT, method="POST", json=_probe_payload(pairs))
-    endpoint = WORKOUT_ENDPOINT.format(workout_id=created["workoutId"])
+    created = connectapi_fn(endpoints.CREATE_WORKOUT, method="POST", json=_probe_payload(pairs))
+    endpoint = endpoints.WORKOUT.format(workout_id=created["workoutId"])
     try:
         stored = connectapi_fn(endpoint)
     finally:
@@ -129,7 +128,7 @@ def _probe_batch(pairs: list[Pair], connectapi_fn: Callable[..., Any]) -> dict[P
     stored_steps = stored["workoutSegments"][0]["workoutSteps"]
     return {
         pair: "kept" if step.get("exerciseName") == pair[1] else "blanked"
-        for pair, step in zip(pairs, stored_steps)
+        for pair, step in zip(pairs, stored_steps, strict=False)
     }
 
 

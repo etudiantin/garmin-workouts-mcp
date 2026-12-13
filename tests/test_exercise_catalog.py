@@ -119,7 +119,8 @@ def test_probe_workout_name_marks_it_as_temporary():
 
 
 def test_select_probe_candidates_skips_known_and_excluded_categories():
-    catalog = _catalog() + [
+    catalog = [
+        *_catalog(),
         {"exerciseCategoryKey": "POSE", "exercisesInCategory": [{"exerciseKey": "TREE"}]},
     ]
     csv_pairs = {("PUSH_UP", "PUSH_UP")}
@@ -137,9 +138,9 @@ def test_parse_properties_reads_key_values_and_skips_comments():
 def test_add_exercises_to_csv_inserts_sorted_rows_and_keeps_crlf(tmp_path):
     csv_path = tmp_path / "ex.csv"
     csv_path.write_bytes(
-        "key,category,exerciseName,name_en,name_fr\r\n"
-        "SQUAT_AIR_SQUAT,SQUAT,AIR_SQUAT,Air Squat,Squat sans charge\r\n"
-        "SQUAT_ZERCHER_SQUAT,SQUAT,ZERCHER_SQUAT,Zercher Squat,Squat Zercher\r\n".encode("utf-8")
+        b"key,category,exerciseName,name_en,name_fr\r\n"
+        b"SQUAT_AIR_SQUAT,SQUAT,AIR_SQUAT,Air Squat,Squat sans charge\r\n"
+        b"SQUAT_ZERCHER_SQUAT,SQUAT,ZERCHER_SQUAT,Zercher Squat,Squat Zercher\r\n"
     )
 
     added = add_exercises_to_csv(

@@ -843,7 +843,7 @@ class TestStrengthWorkoutTools:
         import garmin_workouts_mcp.main as main_module
 
         build_strength_workout_func = _tool_fn(main_module.build_strength_workout)
-        with pytest.raises(ValueError, match="input_format must be 'simple' or 'native'."):
+        with pytest.raises(ValueError, match=r"input_format must be 'simple' or 'native'."):
             build_strength_workout_func({}, "unsupported")
 
     @patch("garmin_workouts_mcp.main.prepare_strength_workout_payload")
@@ -1126,7 +1126,7 @@ class TestStrengthWorkoutTools:
         workout_data = _native_strength_workout_payload()
         workout_data["sportType"]["sportTypeKey"] = "running"
 
-        with pytest.raises(Exception, match="sportType.sportTypeKey must be 'strength_training'."):
+        with pytest.raises(Exception, match=r"sportType.sportTypeKey must be 'strength_training'."):
             upload_strength_workout_func(workout_data)
 
     @patch.dict("os.environ", {"GARMIN_STRENGTH_EXERCISES_CSV": "/tmp/does-not-exist.csv"})

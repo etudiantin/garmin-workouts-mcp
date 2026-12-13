@@ -119,14 +119,14 @@ def test_validate_strength_root_structure_valid():
 def test_validate_strength_root_structure_invalid_sport_type():
     workout = _make_native_strength_workout()
     workout["sportType"]["sportTypeKey"] = "running"
-    with pytest.raises(ValueError, match="sportType.sportTypeKey must be 'strength_training'."):
+    with pytest.raises(ValueError, match=r"sportType.sportTypeKey must be 'strength_training'."):
         validate_strength_root_structure(workout)
 
 
 def test_validate_strength_root_structure_missing_segments():
     workout = _make_native_strength_workout()
     workout["workoutSegments"] = []
-    with pytest.raises(ValueError, match="workoutSegments must be a non-empty list."):
+    with pytest.raises(ValueError, match=r"workoutSegments must be a non-empty list."):
         validate_strength_root_structure(workout)
 
 
@@ -490,7 +490,7 @@ def test_build_strength_workout_from_simple(tmp_path):
 
 
 def test_build_strength_workout_native_requires_steps():
-    with pytest.raises(ValueError, match="Workout steps must be a non-empty list."):
+    with pytest.raises(ValueError, match=r"Workout steps must be a non-empty list."):
         build_strength_workout_native(name="Empty", description=None, steps=[])
 
 
@@ -554,7 +554,7 @@ def _simple_bench_step(**extra):
 
 
 def test_simple_step_rejects_percent_1rm_with_weight_kg():
-    with pytest.raises(ValueError, match="percent1RM.*weightKg"):
+    with pytest.raises(ValueError, match=r"percent1RM.*weightKg"):
         build_strength_workout_from_simple(_simple_bench_step(weightKg=20, percent1RM=75))
 
 

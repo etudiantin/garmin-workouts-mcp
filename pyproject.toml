@@ -26,3 +26,15 @@ packages = {find = {exclude = ["src*", "tests*"]}}
 
 [tool.setuptools.package-data]
 garmin_workouts_mcp = ["config/*.json", "data/*.csv", "data/*.json"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["build"]
+
+[tool.ruff.lint]
+# Defaults (E4, E7, E9, F) plus line length, bugbear, pyupgrade and ruff-specific rules.
+extend-select = ["E501", "W", "B", "UP", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test fixtures hold long CSV rows and payloads verbatim.
+"tests/**" = ["E501"]
