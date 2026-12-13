@@ -1,0 +1,27 @@
+# Only the package and the deployment entry point are needed in the image.
+.git
+.github
+.venv
+venv
+build
+dist
+*.egg-info
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.coverage*
+tests
+docs
+logs
+
+# Instance files on the NAS: secrets, Garmin tokens, training log, payload logs.
+.env
+deploy/synology/.env
+deploy/synology/garth
+deploy/synology/data
+deploy/synology/logs
+deploy/synology/securisation-mcp-garmin.md
+resume_debug_*.md
+
+.claude
+.superpowers
