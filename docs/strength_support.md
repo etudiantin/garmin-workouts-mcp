@@ -43,7 +43,7 @@ The strength flow applies strict validation before upload:
 
 ## CSV Source For Exercise Validation
 
-The exercise CSV is a whitelist of 1661 strength exercises across 40 root categories, validated against the live Garmin write API. Only root categories are included — sub-categories (e.g. `CURL_DUMBBELL`) that the write API rejects are excluded. See [`garmin_api_reference.md`](garmin_api_reference.md) for the full explanation of the read-vs-write API category problem.
+The exercise CSV is a whitelist of 1675 exercises across 47 root categories (strength, plus 7 cardio-machine categories used as warm-up steps), validated against the live Garmin write API. Only root categories are included — sub-categories (e.g. `CURL_DUMBBELL`) that the write API rejects are excluded. See [`garmin_api_reference.md`](garmin_api_reference.md) for the full explanation of the read-vs-write API category problem.
 
 CSV lookup order:
 
@@ -162,7 +162,7 @@ python -m garmin_workouts_mcp.exercise_catalog probe           # report only
 python -m garmin_workouts_mcp.exercise_catalog probe --apply   # add the kept ones to the CSV
 ```
 
-The command reads Garmin's web catalog through the garth session, selects exercises the CSV lacks (yoga, pilates and cardio machines are skipped unless `--all-categories`), creates temporary workouts named `MCP exercise probe (temporary, safe to delete)` to test them, reads them back and deletes them. Only exercises whose name survives are added, with their English and French labels from Garmin. Exercises reported as `blanked` must not be added: Garmin would store them without a name.
+The command reads Garmin's web catalog through the garth session, selects exercises the CSV lacks (yoga and pilates are skipped unless `--all-categories`), creates temporary workouts named `MCP exercise probe (temporary, safe to delete)` to test them, reads them back and deletes them. Only exercises whose name survives are added, with their English and French labels from Garmin. Exercises reported as `blanked` must not be added: Garmin would store them without a name.
 
 Default remaps are versioned in `garmin_workouts_mcp/config/strength_mapping.json` (single source of truth).
 

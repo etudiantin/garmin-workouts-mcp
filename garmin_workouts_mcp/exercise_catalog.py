@@ -42,20 +42,9 @@ DEFAULT_METADATA_PATH = Path(__file__).resolve().parent / "data" / "garmin_exerc
 CREATE_WORKOUT_ENDPOINT = "/workout-service/workout"
 WORKOUT_ENDPOINT = "/workout-service/workout/{workout_id}"
 
-# Yoga (POSE), Pilates (MOVE) and cardio-machine categories are not strength exercises.
-DEFAULT_EXCLUDED_CATEGORIES = frozenset(
-    {
-        "POSE",
-        "MOVE",
-        "RUN",
-        "RUN_INDOOR",
-        "INDOOR_BIKE",
-        "BIKE_OUTDOOR",
-        "ELLIPTICAL",
-        "FLOOR_CLIMB",
-        "STAIR_STEPPER",
-    }
-)
+# Yoga (POSE) and Pilates (MOVE) are not strength exercises. Cardio machines (ELLIPTICAL,
+# INDOOR_BIKE, RUN, ...) are probed: they serve as warm-up steps in strength workouts.
+DEFAULT_EXCLUDED_CATEGORIES = frozenset({"POSE", "MOVE"})
 
 
 def _web_pairs(catalog: list[dict[str, Any]]) -> set[Pair]:
@@ -284,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
 
     probe = commands.add_parser("probe", help="test missing catalog exercises against the write API")
     probe.add_argument("--apply", action="store_true", help="add the kept exercises to the CSV")
-    probe.add_argument("--all-categories", action="store_true", help="also probe yoga, pilates and cardio machines")
+    probe.add_argument("--all-categories", action="store_true", help="also probe yoga and pilates")
     probe.add_argument("--batch-size", type=int, default=40)
     probe.set_defaults(run=_run_probe)
 

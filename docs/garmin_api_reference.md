@@ -92,7 +92,7 @@ The write API only accepts the root level. Sub-categories exist in the read-side
 
 ### The validated whitelist approach
 
-To solve this definitively, we built a whitelist of exercises across 40 root categories by testing each `(category, exerciseName)` pair against the live API: 1636 at first, 1661 after the December 2026 probe (see "Unknown exercise names are silently dropped"). This whitelist lives in `garmin_workouts_mcp/data/garmin_exercises_keys_en_fr.csv`.
+To solve this definitively, we built a whitelist of exercises by testing each `(category, exerciseName)` pair against the live API: 1636 at first, 1661 after the December 2026 probe, 1675 across 47 root categories once the cardio machines were added (see "Unknown exercise names are silently dropped"). This whitelist lives in `garmin_workouts_mcp/data/garmin_exercises_keys_en_fr.csv`.
 
 ### The 40 accepted root categories
 
@@ -118,9 +118,9 @@ Note: 38 categories listed (some categories like `STIFF_LEG_DEADLIFT` and `TRX` 
 These are intentionally excluded because they are not strength-training exercises:
 - Yoga poses (`POSE` category)
 - Pilates moves (`MOVE` category)
-- Running drills
-- Cycling drills
 - Metadata-only entries
+
+Cardio machines (`ELLIPTICAL`, `INDOOR_BIKE`, `RUN`, ...) are included since December 2026: they are used as warm-up steps.
 
 ---
 
@@ -335,7 +335,7 @@ Static JSON served to the signed-in web app:
 | `exerciseToEquipments.json` | 47 categories, 1813 exercises, muscles and equipment keys (33: `BARBELL`, `DUMBBELL`, `CABLE_MACHINE`, `SMITH_MACHINE`, `KETTLEBELL`, `EZ_BAR`, `TRX`, ...) |
 | `ExercisePriorityList.json` | Popularity rank of exercises (`rank`, `categoryKey`, `exerciseKey`, English label) |
 
-Compared with our CSV (40 categories), the web catalog also has 7 cardio-machine categories: `BIKE_OUTDOOR`, `ELLIPTICAL`, `FLOOR_CLIMB`, `INDOOR_BIKE`, `RUN`, `RUN_INDOOR`, `STAIR_STEPPER`. They are not in the whitelist because they have not been validated against the write API.
+The web catalog also has 7 cardio-machine categories: `BIKE_OUTDOOR`, `ELLIPTICAL`, `FLOOR_CLIMB`, `INDOOR_BIKE`, `RUN`, `RUN_INDOOR`, `STAIR_STEPPER`. Probed live in December 2026, all 14 of their exercises are kept by the write API in a strength workout (a 4-minute `ELLIPTICAL/ELLIPTICAL` warm-up is common), so they are in the whitelist.
 
 The catalog can be fetched with garth on the `connect` subdomain, without the `/web-api` prefix: `garth.client.request("GET", "connect", "/web-data/exercises/exerciseToEquipments.json", api=True)`. Labels come from `/web-translations/exercise_types/exercise_types.properties` and `exercise_types_fr.properties` (keys `CATEGORY_EXERCISE`, the same as the CSV `key` column). `python -m garmin_workouts_mcp.exercise_catalog compare <file>` lists the differences with the CSV; `probe` tests them (see `strength_support.md`).
 

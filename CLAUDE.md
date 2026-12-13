@@ -44,7 +44,7 @@ This is a **FastMCP server** that bridges an MCP client (e.g. Claude Desktop) to
 
 ### Exercise validation
 
-`garmin_workouts_mcp/data/garmin_exercises_keys_en_fr.csv` — whitelist of 1,661 exercises (API-validated) as `(category, exerciseName)` pairs. Strength workouts are validated against this before upload. Garmin's write API silently stores an unknown `exerciseName` as `""` (HTTP 200), so this whitelist is the guard, and `upload_strength_workout` also reads the saved workout back and reports `droppedExercises`.
+`garmin_workouts_mcp/data/garmin_exercises_keys_en_fr.csv` — whitelist of 1,675 exercises (API-validated, strength plus cardio machines for warm-ups) as `(category, exerciseName)` pairs. Strength workouts are validated against this before upload. Garmin's write API silently stores an unknown `exerciseName` as `""` (HTTP 200), so this whitelist is the guard, and `upload_strength_workout` also reads the saved workout back and reports `droppedExercises`.
 
 `garmin_workouts_mcp/exercise_search.py` — backs the `search_exercises` tool: searches the CSV by English/French name, category, muscle and equipment. Muscles and equipment come from `data/garmin_exercise_metadata.json`, a snapshot of Garmin's web catalog (refresh with `python -m garmin_workouts_mcp.exercise_catalog snapshot`).
 

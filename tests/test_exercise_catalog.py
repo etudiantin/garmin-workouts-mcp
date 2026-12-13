@@ -44,6 +44,7 @@ def test_compare_ignores_generic_category_rows():
 import copy  # noqa: E402
 
 from garmin_workouts_mcp.exercise_catalog import (  # noqa: E402
+    DEFAULT_EXCLUDED_CATEGORIES,
     PROBE_WORKOUT_NAME,
     add_exercises_to_csv,
     parse_properties,
@@ -163,3 +164,8 @@ def test_catalog_keys_are_stripped():
     catalog = [{"exerciseCategoryKey": "CARDIO ", "exercisesInCategory": [{"exerciseKey": "CROSS_COUNTRY_SKI_MACHINE "}]}]
 
     assert select_probe_candidates(catalog, {("CARDIO", "CROSS_COUNTRY_SKI_MACHINE")}) == []
+
+
+def test_default_probe_exclusions_keep_cardio_machines():
+    assert {"POSE", "MOVE"} <= DEFAULT_EXCLUDED_CATEGORIES
+    assert not {"ELLIPTICAL", "INDOOR_BIKE", "RUN", "RUN_INDOOR"} & DEFAULT_EXCLUDED_CATEGORIES

@@ -591,3 +591,16 @@ def test_build_strength_step_accepts_whole_percent_up_to_255(percent, expected):
     step = build_strength_step("SQUAT", "SQUAT", reps=5, percent_1rm=percent)
     assert step["benchmarkPercentage"] == expected
     assert isinstance(step["benchmarkPercentage"], int)
+
+
+@pytest.mark.parametrize(
+    "category, exercise_name",
+    [("ELLIPTICAL", "ELLIPTICAL"), ("INDOOR_BIKE", "STATIONARY_BIKE"), ("RUN_INDOOR", "TREADMILL"), ("RUN", "WALK")],
+)
+def test_bundled_whitelist_accepts_cardio_machine_warmups(category, exercise_name):
+    workout = build_strength_workout_from_simple(
+        {"name": "t", "steps": [{"type": "exercise", "category": category, "exerciseName": exercise_name,
+                                 "durationSeconds": 240, "stepType": "warmup"}]}
+    )
+    prepared = prepare_strength_workout_payload(workout)
+    assert prepared["workoutSegments"][0]["workoutSteps"][0]["exerciseName"] == exercise_name

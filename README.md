@@ -8,7 +8,7 @@ An MCP server that allows you to create, list, and manage Garmin Connect workout
 
 - **Create workouts**: Generate structured Garmin workouts from natural language descriptions using AI
 - **Strength native upload**: Upload full Garmin strength workout JSON without dropping category/exercise/weight metadata
-- **Validated exercise whitelist**: 1661 strength exercises across 40 root categories, validated against the live Garmin API
+- **Validated exercise whitelist**: 1675 exercises across 47 root categories (strength, plus cardio machines such as the elliptical for warm-ups), validated against the live Garmin API
 - **Exercise search**: `search_exercises` finds exact Garmin keys from an English or French name (accents, plurals and small typos tolerated), and filters by category, muscle or equipment. Unknown keys are rejected with the 3 closest known pairs
 - **Read-back check**: after each strength upload the workout is read back; exercise names Garmin silently dropped are reported in `droppedExercises`, and lost % of 1RM loads in `droppedPercent1RM`
 - **Load as % of 1RM**: `percent1RM` (whole number, 1–255) on a simple exercise step; the watch computes the weight from the 1RM saved in Garmin Connect
@@ -173,7 +173,7 @@ This preserves strength-specific metadata such as:
 - `RepeatGroupDTO` structure
 
 Write-API compatibility:
-- The exercise whitelist (`garmin_exercises_keys_en_fr.csv`) contains only the 40 root categories accepted by the Garmin write API (see [`docs/garmin_api_reference.md`](docs/garmin_api_reference.md) for the full list and explanation).
+- The exercise whitelist (`garmin_exercises_keys_en_fr.csv`) contains only the 47 root categories accepted by the Garmin write API (see [`docs/garmin_api_reference.md`](docs/garmin_api_reference.md) for the full list and explanation).
 - The tool first uploads your payload as-is.
 - If Garmin returns `Invalid category` (`400`), the server retries once with a conservative category/exercise remap (e.g. `ROW_FACE` → `ROW`, `ROW/PULL` → `ROW/FACE_PULL`).
 - All default remaps are versioned in `garmin_workouts_mcp/config/strength_mapping.json`.
@@ -361,7 +361,7 @@ The `list_activities` tool supports filtering by the following activity types:
 - `GARMIN_STRENGTH_EXERCISE_MAPPING`: Override exercise remaps (`CATEGORY/EXERCISE:TARGET,...`)
 - `GARMIN_STRENGTH_MAPPING_FILE`: Path to a custom strength mapping JSON file
 - `GARMIN_STRENGTH_PAYLOAD_LOG_DIR`: Directory where raw `upload_strength_workout` payloads are appended as JSON files for later validation calibration (optional, defaults to `logs/strength_payloads`). Append-only — no automatic rotation or purge.
-- `garmin_exercises_keys_en_fr.csv` (1661 exercises, 40 root categories, API-validated) is bundled inside the package — strict validation works out of the box after `pip install`, no extra file required.
+- `garmin_exercises_keys_en_fr.csv` (1675 exercises, 47 root categories, API-validated) is bundled inside the package — strict validation works out of the box after `pip install`, no extra file required.
 
 
 ## Development
