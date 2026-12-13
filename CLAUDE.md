@@ -17,7 +17,7 @@ python -m pytest tests/ -k "test_name" -v                       # Single test by
 make lint                  # ruff check .
 
 # Build & release
-make build                 # hatch build (produces dist/)
+make build                 # python -m build (produces dist/)
 make release               # build + twine upload
 ```
 
@@ -31,7 +31,9 @@ This is a **FastMCP server** that bridges an MCP client (e.g. Claude Desktop) to
 
 `garmin_workouts_mcp/main.py` — instantiates `FastMCP`, registers all `@mcp.tool` decorated functions, and calls `main()` via the `garmin-workouts-mcp` console script.
 
-`garmin_workouts_mcp/garmin_client.py` — the only module that imports `garth` (deprecated upstream): every Garmin call goes through `garmin_client.connectapi` / `garmin_client.request`. A missing or revoked session (no token, HTTP 401) is reloaded once from `$GARTH_HOME` (default `~/.garth`, else `GARMIN_EMAIL` / `GARMIN_PASSWORD`) and the call retried; HTTP errors become `GarminApiError` with `status_code` and `body`. Tests patch `garmin_workouts_mcp.garmin_client.garth.<function>`. The `garmin_status` tool reports whether the session works.
+`garmin_workouts_mcp/endpoints.py` — every Garmin API path used by the server.
+
+`garmin_workouts_mcp/garmin_client.py` — the only module that imports `garth` (deprecated upstream): every Garmin call goes through `garmin_client.connectapi` / `garmin_client.request`, and `garmin_client.format_error` formats errors for tool messages. A missing or revoked session (no token, HTTP 401) is reloaded once from `$GARTH_HOME` (default `~/.garth`, else `GARMIN_EMAIL` / `GARMIN_PASSWORD`) and the call retried; HTTP errors become `GarminApiError` with `status_code` and `body`. Tests patch `garmin_workouts_mcp.garmin_client.garth.<function>`. The `garmin_status` tool reports whether the session works.
 
 ### Two workout pipelines
 
@@ -56,6 +58,10 @@ This is a **FastMCP server** that bridges an MCP client (e.g. Claude Desktop) to
 
 `garmin_workouts_mcp/training_log.py` — SQLite log (`COACH_DB_PATH`, default `~/.garmin-workouts-mcp/coach.db`; `/data/coach.db` on the NAS) behind the `coach_*` tools: versioned strategy sections, journal, Garmin sessions and their sets (imported from `/activity-service/activity/{id}/exerciseSets`, weights converted from grams to kg), and workouts sent by `upload_strength_workout`. `tests/conftest.py` points `COACH_DB_PATH` at a temp file for every test.
 
+### Payload log
+
+`garmin_workouts_mcp/payload_logger.py` — writes every raw `upload_strength_workout` payload to `GARMIN_STRENGTH_PAYLOAD_LOG_DIR` (default `logs/strength_payloads`, relative to the working directory) before validation. Append-only, never raises.
+
 ### Remap retry flow
 
 1. Build payload → validate → upload.
@@ -72,7 +78,12 @@ This is a **FastMCP server** that bridges an MCP client (e.g. Claude Desktop) to
 | `GARMIN_STRENGTH_MAPPING_FILE` | Path to a custom remap JSON file |
 | `GARMIN_STRENGTH_CATEGORY_MAPPING` | Inline category remaps: `SOURCE:TARGET,...` |
 | `GARMIN_STRENGTH_EXERCISE_MAPPING` | Inline exercise remaps: `SOURCE:TARGET,...` |
+| `GARMIN_STRENGTH_PAYLOAD_LOG_DIR` | Directory for the raw strength payload log |
 
 ### MCP server config for local dev
 
-`.mcp.json` at repo root wires up the dev server. The installed console script is `garmin-workouts-mcp`.
+`.mcp.json` at repo root wires up the dev server (`python -m garmin_workouts_mcp.main` from the repo root, so the `python` on `PATH` needs the dependencies). The installed console script is `garmin-workouts-mcp`.
+
+### Deployment
+
+`deploy/synology/` — Docker image (`start.py` serves FastMCP over HTTP behind a Bearer token), `docker-compose.yml`, and `update.sh`, which ships `git archive HEAD` to the NAS over SSH. `.dockerignore` keeps instance secrets out of the image. See `deploy/synology/DEPLOY.md`.

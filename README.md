@@ -1,8 +1,12 @@
 # Garmin Workouts MCP Server
 
-[![CI/CD Pipeline](https://github.com/st3v/garmin-workouts-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/st3v/garmin-workouts-mcp/actions/workflows/ci.yml)
+[![CI/CD Pipeline](https://github.com/etudiantin/garmin-workouts-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/etudiantin/garmin-workouts-mcp/actions/workflows/ci.yml)
 
 An MCP server that allows you to create, list, and manage Garmin Connect workouts using natural language descriptions through MCP-compatible clients.
+
+This is a fork of [st3v/garmin-workouts-mcp](https://github.com/st3v/garmin-workouts-mcp). It adds native strength
+workouts (validated exercise keys, % of 1RM loads, in-place replacement, read-back checks), exercise search, workout
+scheduling, a coach training log, and a Synology deployment. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Features
 
@@ -13,10 +17,11 @@ An MCP server that allows you to create, list, and manage Garmin Connect workout
 - **Read-back check**: after each strength upload the workout is read back; exercise names Garmin silently dropped are reported in `droppedExercises`, and lost % of 1RM loads in `droppedPercent1RM`
 - **Load as % of 1RM**: `percent1RM` (whole number, 1–255) on a simple exercise step; the watch computes the weight from the 1RM saved in Garmin Connect
 - **Write-API compatibility**: Automatic category/exercise remapping when the Garmin write API rejects fine-grained categories
-- **Idempotent replacement**: Replace existing workouts by name with create-then-delete safety
+- **Idempotent replacement**: Replace a strength workout by name, updated in place so its ID and calendar schedules are kept
+- **Coach training log**: SQLite log of strategy, journal and every set imported from Garmin, kept between conversations
 - **List workouts**: View all your existing workouts on Garmin Connect
 - **Get workout details**: Retrieve detailed information about specific workouts
-- **Schedule workouts**: Schedule workouts on specific dates in Garmin Connect
+- **Schedule workouts**: Schedule, list and unschedule workouts on the Garmin Connect calendar
 - **Delete workouts**: Remove workouts from Garmin Connect
 - **Activity management**: List, view, and get weather data for completed activities
 - **Calendar integration**: View calendar data with workouts and activities
@@ -24,21 +29,23 @@ An MCP server that allows you to create, list, and manage Garmin Connect workout
 
 ## Setup
 
+The `garmin-workouts-mcp` package on PyPI is the upstream project, without this fork's features. Run the fork
+from GitHub instead:
+
 1. Install and run using uvx:
 ```bash
-uvx garmin-workouts-mcp
+uvx --from git+https://github.com/etudiantin/garmin-workouts-mcp garmin-workouts-mcp
 ```
 
-2. Configure in your MCP client (e.g., Claude Desktop):
-
-Add to your MCP client configuration:
+2. Configure in your MCP client (e.g., Claude Desktop). The `env` block is optional: see
+[Authentication](#authentication), garth tokens are the safer choice.
 ```json
 {
   "mcpServers": {
     "garmin-workouts": {
       "command": "uvx",
-      "args": ["garmin-workouts-mcp"],
-      "env": { # See Authentication section for details
+      "args": ["--from", "git+https://github.com/etudiantin/garmin-workouts-mcp", "garmin-workouts-mcp"],
+      "env": {
         "GARMIN_EMAIL": "your_email@example.com",
         "GARMIN_PASSWORD": "your_password"
       }
@@ -46,6 +53,9 @@ Add to your MCP client configuration:
   }
 }
 ```
+
+To serve it over HTTPS from a NAS for Claude.ai and other remote clients, see
+[`deploy/synology/DEPLOY.md`](deploy/synology/DEPLOY.md).
 
 ## Authentication
 
@@ -135,6 +145,18 @@ upload_workout(workout_data_json)
 
 This tool remains optimized for the simplified cardio-oriented workout schema.
 
+### Search Exercises
+
+Strength workouts only accept exercise keys from the bundled whitelist. Look them up instead of guessing:
+
+```
+search_exercises(query="développé couché haltères")
+search_exercises(muscle="fessiers", equipment="haltères")
+search_exercises(category="SQUAT", limit=50)
+```
+
+Each result gives `category` and `exerciseName` (the keys to use), English and French names, muscles and equipment.
+
 ### Build Strength Workout
 
 Use the `build_strength_workout` tool to build and validate a Garmin native strength workout payload.
@@ -147,6 +169,8 @@ build_strength_workout(workout_data, "native")
 - `input_format="simple"` accepts a simplified schema:
   - root: `name`, `description`, `steps`
   - step types: `exercise`, `rest`, `repeat`
+  - exercise steps take `reps` or `durationSeconds`, and optionally `weightKg` or `percent1RM`, `minReps`, `stepType`
+    (full list in [`docs/strength_support.md`](docs/strength_support.md))
 - `input_format="native"` accepts native Garmin JSON directly and normalizes numbering (`stepOrder`, `childStepId`).
 
 The tool returns:
@@ -211,8 +235,8 @@ get_workout("workout_id_here")
 For implementation details and complete examples, see:
 - [`docs/garmin_api_reference.md`](docs/garmin_api_reference.md) — Garmin API behavior, category rules, payload structure
 - [`docs/strength_support.md`](docs/strength_support.md) — Strength workflow technical details
-- [`docs/changes_strength_support.md`](docs/changes_strength_support.md) — Change log
-- [`docs/synology_update_guide.md`](docs/synology_update_guide.md) — Synology Docker deployment
+- [`deploy/synology/DEPLOY.md`](deploy/synology/DEPLOY.md) — Synology Docker deployment
+- [`CHANGELOG.md`](CHANGELOG.md) — What this fork changed
 
 ### Schedule Workout
 
@@ -327,15 +351,15 @@ get_calendar(2024, 7, 15)  # Weekly view including July 15th
 
 The tool validates that `year`, `month`, and `day` form a real calendar date (e.g., February 30 is rejected).
 
-The tool supports various workout types:
+## Workout Description Examples
+
+`upload_workout` (with `generate_workout_data_prompt`) supports various workout types:
 - **Running**: pace targets, distance/time based intervals
 - **Walking**: pace targets, distance/time based intervals
 - **Cycling**: power, cadence, speed targets
 - **Swimming**: time/distance based sets
 - **Strength training**: circuit-style workouts
 - **General cardio**: heart rate based training
-
-## Workout Description Examples
 
 ### Creating New Workouts
 
@@ -375,8 +399,9 @@ The `list_activities` tool supports filtering by the following activity types:
 - `GARMIN_STRENGTH_CATEGORY_MAPPING`: Override category remaps (`SOURCE:TARGET,SOURCE2:TARGET2`)
 - `GARMIN_STRENGTH_EXERCISE_MAPPING`: Override exercise remaps (`CATEGORY/EXERCISE:TARGET,...`)
 - `GARMIN_STRENGTH_MAPPING_FILE`: Path to a custom strength mapping JSON file
-- `GARMIN_STRENGTH_PAYLOAD_LOG_DIR`: Directory where raw `upload_strength_workout` payloads are appended as JSON files for later validation calibration (optional, defaults to `logs/strength_payloads`). Append-only — no automatic rotation or purge.
-- `garmin_exercises_keys_en_fr.csv` (1675 exercises, 47 root categories, API-validated) is bundled inside the package — strict validation works out of the box after `pip install`, no extra file required.
+- `GARMIN_STRENGTH_PAYLOAD_LOG_DIR`: Directory where raw `upload_strength_workout` payloads are appended as JSON files for later validation calibration (optional, defaults to `logs/strength_payloads`, relative to the working directory). Append-only — no automatic rotation or purge.
+
+`garmin_exercises_keys_en_fr.csv` (1675 exercises, 47 root categories, API-validated) is bundled inside the package — strict validation works out of the box after `pip install`, no extra file required.
 
 
 ## Development
@@ -392,6 +417,10 @@ make lint    # ruff check
 `make init` creates a `.venv` in the repo root and installs the package in editable
 mode along with dev dependencies from `requirements.txt`. Run `source .venv/bin/activate`
 (or `.venv\Scripts\activate` on Windows) before running `pytest` or `python -m` commands directly.
+`make build` builds the wheel with `python -m build`.
+
+`.mcp.json` registers the development server for Claude Code (`python -m garmin_workouts_mcp.main`, run from the
+repo root): the `python` on your `PATH` must have the dependencies, so activate `.venv` first.
 
 ## Credits
 

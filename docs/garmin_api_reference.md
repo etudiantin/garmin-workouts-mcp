@@ -94,24 +94,25 @@ The write API only accepts the root level. Sub-categories exist in the read-side
 
 To solve this definitively, we built a whitelist of exercises by testing each `(category, exerciseName)` pair against the live API: 1636 at first, 1661 after the December 2026 probe, 1675 across 47 root categories once the cardio machines were added (see "Unknown exercise names are silently dropped"). This whitelist lives in `garmin_workouts_mcp/data/garmin_exercises_keys_en_fr.csv`.
 
-### The 40 accepted root categories
+### The 47 accepted root categories
 
-These are the categories confirmed to work with `POST /workout-service/workout`:
+These are the categories of the whitelist, each confirmed with `POST /workout-service/workout`
+(generated from the CSV; cardio machines such as `ELLIPTICAL` or `RUN` included):
 
 | Category | Category | Category | Category |
 |---|---|---|---|
-| `BANDED_EXERCISES` | `BENCH_PRESS` | `CABLE_CROSSOVER` | `CALF_RAISE` |
-| `CARDIO` | `CARRY` | `CHOP` | `CORE` |
-| `CRUNCH` | `CURL` | `DEADLIFT` | `FLYE` |
-| `HIP_RAISE` | `HIP_STABILITY` | `HYPEREXTENSION` | `KETTLEBELL_SWING` |
-| `LATERAL_RAISE` | `LEG_CURL` | `LEG_RAISE` | `LUNGE` |
-| `OLYMPIC_LIFT` | `PLANK` | `PLYO` | `PULL_UP` |
-| `PUSH_UP` | `ROW` | `SHOULDER_PRESS` | `SHOULDER_STABILITY` |
-| `SHRUG` | `SIT_UP` | `SQUAT` | `STEP_UP` |
-| `SUSPENSION` | `TOTAL_BODY` | `TRICEPS_EXTENSION` | `TRICEPS_PRESS` |
-| `WARM_UP` | `WOODCHOP` | | |
-
-Note: 38 categories listed (some categories like `STIFF_LEG_DEADLIFT` and `TRX` were also validated but are less commonly used).
+| `BANDED_EXERCISES` | `BATTLE_ROPE` | `BENCH_PRESS` | `BIKE_OUTDOOR` |
+| `CALF_RAISE` | `CARDIO` | `CARRY` | `CHOP` |
+| `CORE` | `CRUNCH` | `CURL` | `DEADLIFT` |
+| `ELLIPTICAL` | `FLOOR_CLIMB` | `FLYE` | `HIP_RAISE` |
+| `HIP_STABILITY` | `HIP_SWING` | `HYPEREXTENSION` | `INDOOR_BIKE` |
+| `LADDER` | `LATERAL_RAISE` | `LEG_CURL` | `LEG_RAISE` |
+| `LUNGE` | `OLYMPIC_LIFT` | `PLANK` | `PLYO` |
+| `PULL_UP` | `PUSH_UP` | `ROW` | `RUN` |
+| `RUN_INDOOR` | `SANDBAG` | `SHOULDER_PRESS` | `SHOULDER_STABILITY` |
+| `SHRUG` | `SIT_UP` | `SLED` | `SLEDGE_HAMMER` |
+| `SQUAT` | `STAIR_STEPPER` | `SUSPENSION` | `TIRE` |
+| `TOTAL_BODY` | `TRICEPS_EXTENSION` | `WARM_UP` |  |
 
 ### Categories excluded from the whitelist
 

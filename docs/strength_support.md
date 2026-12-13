@@ -108,7 +108,7 @@ Steps:
 - `exercise`
   - `category`, `exerciseName` required
   - exactly one of `reps` or `durationSeconds`
-  - `weightKg` optional, default `-1.0`
+  - `weightKg` optional: load in kg (0 or more); absent or `null` means no load (Garmin's `-1.0`)
   - `minReps` optional (bool): the rep count is a minimum ("Reps+" in Garmin Connect); requires `reps`
   - `percent1RM` optional (whole number, 1–255): load as a percentage of the exercise's 1RM; the watch computes the weight from the 1RM saved in Garmin Connect for that exercise. Cannot be combined with `weightKg`
   - `stepType`: `warmup` or `interval` (default `interval`)
@@ -208,16 +208,9 @@ The strength model supports all common rest patterns used in this fork:
 }
 ```
 
-## Tests Added
+## Tests
 
-- `tests/test_strength_workout.py`
-  - validation rules
-  - CSV pair checks
-  - numbering normalization
-  - helper/build behavior
-
-- `tests/test_main.py`
-  - `build_strength_workout` and `upload_strength_workout`
-
-- `tests/test_integration.py`
-  - new tools registration in MCP server
+- `tests/test_strength_workout.py`: validation rules, CSV pair checks, numbering normalization, step builders
+- `tests/test_strength_upload_service.py`: in-place replacement, remap retry, read-back checks
+- `tests/test_main.py`: the MCP tools, Garmin calls mocked
+- `tests/test_integration.py`: tool registration in the MCP server
