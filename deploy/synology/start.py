@@ -12,19 +12,15 @@ logger = logging.getLogger(__name__)
 
 API_TOKEN = os.getenv("API_TOKEN", "")
 
-_garth_ready = False
-_garth_error: str | None = None
-
 try:
     login()
-    _garth_ready = True
     logger.info("Garmin session loaded successfully.")
 except Exception as exc:
-    _garth_error = str(exc)
-    logger.error("Garmin login failed at startup: %s", _garth_error)
+    logger.error("Garmin login failed at startup: %s", exc)
     logger.error(
-        "The server will start but all Garmin tools will return an error. "
-        "Fix the garth tokens and restart the container."
+        "The server starts anyway. Each Garmin call reloads the session from GARTH_HOME, "
+        "so putting valid garth tokens there is enough: no restart needed. "
+        "Use the garmin_status tool to check."
     )
 
 

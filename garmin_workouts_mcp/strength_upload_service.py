@@ -3,8 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
-import garth
-
+from . import garmin_client
 from .strength_workout import (
     CATEGORY_MAPPING_ENV_NAME,
     DEFAULT_MAPPING_FILENAME,
@@ -29,6 +28,8 @@ FormatErrorFn = Callable[[Exception], str]
 
 
 def _default_format_error(error: Exception) -> str:
+    if isinstance(error, garmin_client.GarminApiError):
+        return str(error)  # already carries status and body
     http_error = getattr(error, "error", None)
     response = getattr(http_error, "response", None)
 
@@ -341,7 +342,7 @@ def upload_strength_workout_payload(
     format_error: FormatErrorFn | None = None,
     logger: logging.Logger | None = None,
 ) -> dict[str, Any]:
-    connectapi_fn = connectapi_fn or garth.connectapi
+    connectapi_fn = connectapi_fn or garmin_client.connectapi
     format_error = format_error or _default_format_error
     logger = logger or logging.getLogger(__name__)
 

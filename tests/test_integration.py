@@ -32,6 +32,7 @@ class TestMCPIntegration:
             "build_strength_workout",
             "upload_strength_workout",
             "search_exercises",
+            "garmin_status",
             "generate_workout_data_prompt"
         }
 
@@ -47,9 +48,9 @@ class TestMCPIntegration:
         """Test that the MCP server has the correct name."""
         assert mcp.name == "GarminConnectWorkoutsServer"
 
-    @patch('garmin_workouts_mcp.main.garth.resume')
-    @patch('garmin_workouts_mcp.main.garth.save')
-    @patch('garmin_workouts_mcp.main.garth.login')
+    @patch('garmin_workouts_mcp.garmin_client.garth.resume')
+    @patch('garmin_workouts_mcp.garmin_client.garth.save')
+    @patch('garmin_workouts_mcp.garmin_client.garth.login')
     def test_login_integration_success(self, mock_garth_login, mock_save, mock_resume):
         """Test successful login flow when resume works."""
         # Arrange
@@ -63,9 +64,9 @@ class TestMCPIntegration:
         mock_garth_login.assert_not_called()
         mock_save.assert_not_called()
 
-    @patch('garmin_workouts_mcp.main.garth.resume')
-    @patch('garmin_workouts_mcp.main.garth.save')
-    @patch('garmin_workouts_mcp.main.garth.login')
+    @patch('garmin_workouts_mcp.garmin_client.garth.resume')
+    @patch('garmin_workouts_mcp.garmin_client.garth.save')
+    @patch('garmin_workouts_mcp.garmin_client.garth.login')
     @patch.dict('os.environ', {"GARMIN_EMAIL": "test@example.com", "GARMIN_PASSWORD": "password123"})
     def test_login_integration_new_login(self, mock_garth_login, mock_save, mock_resume):
         """Test login flow when resume fails and new login is required via environment variables."""
@@ -81,8 +82,8 @@ class TestMCPIntegration:
         mock_garth_login.assert_called_once_with("test@example.com", "password123")
         mock_save.assert_called_once_with("~/.garth")
 
-    @patch('garmin_workouts_mcp.main.garth.resume')
-    @patch('garmin_workouts_mcp.main.garth.login')
+    @patch('garmin_workouts_mcp.garmin_client.garth.resume')
+    @patch('garmin_workouts_mcp.garmin_client.garth.login')
     @patch.dict('os.environ', {"GARMIN_EMAIL": "test@example.com", "GARMIN_PASSWORD": "password123"})
     @patch('garmin_workouts_mcp.main.logger')
     def test_login_integration_login_failure(self, mock_logger, mock_garth_login, mock_resume):
@@ -100,7 +101,7 @@ class TestMCPIntegration:
         mock_garth_login.assert_called_once_with("test@example.com", "password123")
         mock_logger.error.assert_called_once()
 
-    @patch('garmin_workouts_mcp.main.garth.resume')
+    @patch('garmin_workouts_mcp.garmin_client.garth.resume')
     @patch.dict('os.environ', {}, clear=True)
     def test_login_integration_no_credentials_raises_error(self, mock_resume):
         """Test login flow when no credentials are provided via env vars."""

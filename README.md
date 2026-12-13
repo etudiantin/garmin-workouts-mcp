@@ -236,6 +236,12 @@ Use the `delete_workout` tool to remove a workout from Garmin Connect:
 delete_workout("workout_id_here")
 ```
 
+`delete_workout` and `unschedule_workout` return `true` on success; on failure the tool returns an error with Garmin's status and message.
+
+### Check the Garmin connection
+
+`garmin_status()` tells whether the saved Garmin session works (`connected`, account display name or the error), where tokens are read from (`GARTH_HOME`) and the versions in use. If the session is missing or revoked, every tool reloads it from `GARTH_HOME` before failing, so a running server recovers as soon as valid tokens are put back, without a restart.
+
 ### List Workouts
 
 ```

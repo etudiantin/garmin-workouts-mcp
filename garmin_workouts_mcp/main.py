@@ -1,6 +1,4 @@
 from fastmcp import FastMCP
-import garth
-import os
 import sys
 import logging
 from datetime import datetime
@@ -11,6 +9,7 @@ from .strength_workout import (
 )
 from .strength_upload_service import LIST_WORKOUTS_PARAMS, upload_strength_workout_payload
 from .payload_logger import extract_workout_name, log_payload
+from . import garmin_client
 from .exercise_search import load_exercise_index, search_exercises as _search_exercises
 
 LIST_WORKOUTS_ENDPOINT = "/workout-service/workouts"
@@ -41,6 +40,8 @@ def _format_garth_error(error: Exception) -> str:
     """
     Add HTTP status/body details when available from garth exceptions.
     """
+    if isinstance(error, garmin_client.GarminApiError):
+        return str(error)  # already carries status and body
     http_error = getattr(error, "error", None)
     response = getattr(http_error, "response", None)
 
@@ -62,7 +63,7 @@ def list_workouts() -> dict:
     Returns:
         A dictionary containing a list of workouts.
     """
-    workouts = garth.connectapi(LIST_WORKOUTS_ENDPOINT, params=LIST_WORKOUTS_PARAMS)
+    workouts = garmin_client.connectapi(LIST_WORKOUTS_ENDPOINT, params=LIST_WORKOUTS_PARAMS)
     return {"workouts": workouts}
 
 @mcp.tool
@@ -77,7 +78,7 @@ def get_workout(workout_id: str) -> dict:
         Workout details as a dictionary.
     """
     endpoint = GET_WORKOUT_ENDPOINT.format(workout_id=workout_id)
-    workout = garth.connectapi(endpoint)
+    workout = garmin_client.connectapi(endpoint)
     return {"workout": workout}
 
 @mcp.tool
@@ -92,7 +93,7 @@ def get_activity(activity_id: str) -> dict:
         Activity details as a dictionary.
     """
     endpoint = GET_ACTIVITY_ENDPOINT.format(activity_id=activity_id)
-    activity = garth.connectapi(endpoint)
+    activity = garmin_client.connectapi(endpoint)
     return {"activity": activity}
 
 @mcp.tool
@@ -126,7 +127,7 @@ def list_activities(limit: int = 20, start: int = 0, activityType: str = None, s
     if search is not None:
         params["search"] = search
 
-    activities = garth.connectapi(LIST_ACTIVITIES_ENDPOINT, "GET", params=params)
+    activities = garmin_client.connectapi(LIST_ACTIVITIES_ENDPOINT, "GET", params=params)
     return {"activities": activities}
 
 @mcp.tool
@@ -141,7 +142,7 @@ def get_activity_weather(activity_id: str) -> dict:
         Weather details as a dictionary containing temperature, conditions, etc.
     """
     endpoint = GET_ACTIVITY_WEATHER_ENDPOINT.format(activity_id=activity_id)
-    weather = garth.connectapi(endpoint)
+    weather = garmin_client.connectapi(endpoint)
     return {"weather": weather}
 
 @mcp.tool
@@ -172,7 +173,7 @@ def schedule_workout(workout_id: str, date: str) -> dict:
     }
 
     endpoint = SCHEDULE_WORKOUT_ENDPOINT.format(workout_id=workout_id)
-    result = garth.connectapi(endpoint, method="POST", json=payload)
+    result = garmin_client.connectapi(endpoint, method="POST", json=payload)
     workout_scheduled_id = result.get("workoutScheduleId")
     if workout_scheduled_id is None:
         raise Exception(f"Scheduling workout failed: {result}")
@@ -203,7 +204,7 @@ def list_scheduled_workouts(start_date: str, end_date: str) -> dict:
     if start > end:
         raise ValueError("start_date must be on or before end_date")
 
-    scheduled = garth.connectapi(
+    scheduled = garmin_client.connectapi(
         LIST_SCHEDULED_WORKOUTS_ENDPOINT,
         params={"startDate": start_date, "endDate": end_date},
     )
@@ -218,16 +219,16 @@ def unschedule_workout(schedule_id: str) -> bool:
         schedule_id: workoutScheduleId returned by schedule_workout or list_scheduled_workouts.
 
     Returns:
-        True if the schedule entry was removed, False otherwise.
+        True when the schedule entry was removed. On failure the error explains why.
     """
     endpoint = UNSCHEDULE_WORKOUT_ENDPOINT.format(schedule_id=schedule_id)
     try:
-        garth.connectapi(endpoint, method="DELETE")
-        logger.info("Workout schedule %s removed", schedule_id)
-        return True
+        garmin_client.connectapi(endpoint, method="DELETE")
     except Exception as e:
         logger.error("Failed to remove workout schedule %s: %s", schedule_id, e)
-        return False
+        raise Exception(f"Failed to remove workout schedule {schedule_id}: {_format_garth_error(e)}") from e
+    logger.info("Workout schedule %s removed", schedule_id)
+    return True
 
 @mcp.tool
 def delete_workout(workout_id: str) -> bool:
@@ -238,17 +239,17 @@ def delete_workout(workout_id: str) -> bool:
         workout_id: ID of the workout to delete.
 
     Returns:
-        True if the deletion was successful, False otherwise.
+        True when the workout was deleted. On failure the error explains why.
     """
     endpoint = DELETE_WORKOUT_ENDPOINT.format(workout_id=workout_id)
 
     try:
-        garth.connectapi(endpoint, method="DELETE")
-        logger.info("Workout %s deleted successfully", workout_id)
-        return True
+        garmin_client.connectapi(endpoint, method="DELETE")
     except Exception as e:
         logger.error("Failed to delete workout %s: %s", workout_id, e)
-        return False
+        raise Exception(f"Failed to delete workout {workout_id}: {_format_garth_error(e)}") from e
+    logger.info("Workout %s deleted successfully", workout_id)
+    return True
 
 @mcp.tool
 def upload_workout(workout_data: dict) -> dict:
@@ -287,7 +288,7 @@ def upload_workout(workout_data: dict) -> dict:
         logger.info("Payload to be sent to Garmin Connect: %s", payload)
 
         # Create workout on Garmin Connect
-        result = garth.connectapi("/workout-service/workout", method="POST", json=payload)
+        result = garmin_client.connectapi("/workout-service/workout", method="POST", json=payload)
 
         # logging the result for debugging
         logger.info("Response from Garmin Connect: %s", result)
@@ -303,6 +304,19 @@ def upload_workout(workout_data: dict) -> dict:
         raise
     except Exception as e:
         raise Exception(f"Failed to upload workout to Garmin Connect: {_format_garth_error(e)}")
+
+
+@mcp.tool
+def garmin_status() -> dict:
+    """
+    Check the connection to Garmin Connect: whether the saved session works, the account's
+    display name, where tokens are read from (GARTH_HOME) and the versions in use.
+    Use it to diagnose errors before retrying other tools.
+
+    Returns:
+        connected (bool), displayName or error, garthHome, versions.
+    """
+    return garmin_client.session_status()
 
 
 @mcp.tool
@@ -408,7 +422,7 @@ def upload_strength_workout(
         payload,
         replace_existing=replace_existing,
         name_match_mode=name_match_mode,
-        connectapi_fn=garth.connectapi,
+        connectapi_fn=garmin_client.connectapi,
         format_error=_format_garth_error,
         logger=logger,
     )
@@ -470,7 +484,7 @@ def get_calendar(year: int, month: int, day: int = None, start: int = 1) -> dict
         )
         view_type = "month"
 
-    calendar_data = garth.connectapi(endpoint)
+    calendar_data = garmin_client.connectapi(endpoint)
 
     return {
         "calendar": calendar_data,
@@ -540,25 +554,8 @@ def generate_workout_data_prompt(description: str) -> dict:
     """}
 
 def login():
-    """Login to Garmin Connect."""
-    garth_home = os.environ.get("GARTH_HOME", "~/.garth")
-    try:
-        garth.resume(garth_home)
-    except Exception:
-        email = os.environ.get("GARMIN_EMAIL")
-        password = os.environ.get("GARMIN_PASSWORD")
-
-        if not email or not password:
-            raise ValueError("Garmin email and password must be provided via environment variables (GARMIN_EMAIL, GARMIN_PASSWORD).")
-
-        try:
-            garth.login(email, password)
-        except Exception as e:
-            logger.error("Login failed: %s", e)
-            raise RuntimeError(f"Login failed: {e}") from e
-
-        # Save credentials for future use
-        garth.save(garth_home)
+    """Login to Garmin Connect (saved garth session, else GARMIN_EMAIL / GARMIN_PASSWORD)."""
+    garmin_client.login(logger=logger)
 
 def main():
     """Main entry point for the console script."""

@@ -29,6 +29,7 @@ The API uses OAuth tokens managed by the `garth` library.
 - For debug/test isolation, use a dedicated `GARTH_HOME` directory (e.g. `~/.garth-debug-garmin`).
 - After a debug session, explicitly clean up by removing `oauth1_token.json` / `oauth2_token.json` from the isolated directory.
 - 2FA users should prefer token-based auth over email/password in production.
+- Without a loaded session garth raises `AssertionError("OAuth1 token is required...")`; an expired OAuth2 token is refreshed by garth from the OAuth1 token; revoked tokens give HTTP 401. The MCP (`garmin_client.py`) reloads the session from `GARTH_HOME` once in the first and last case, then retries.
 
 ## Sport Type IDs
 

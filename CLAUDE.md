@@ -29,7 +29,9 @@ This is a **FastMCP server** that bridges an MCP client (e.g. Claude Desktop) to
 
 ### Entry point
 
-`garmin_workouts_mcp/main.py` — instantiates `FastMCP`, registers all `@mcp.tool` decorated functions, and calls `main()` via the `garmin-workouts-mcp` console script. Authentication is handled transparently by `garth` (tokens cached in `~/.garth` or `$GARTH_HOME`).
+`garmin_workouts_mcp/main.py` — instantiates `FastMCP`, registers all `@mcp.tool` decorated functions, and calls `main()` via the `garmin-workouts-mcp` console script.
+
+`garmin_workouts_mcp/garmin_client.py` — the only module that imports `garth` (deprecated upstream): every Garmin call goes through `garmin_client.connectapi` / `garmin_client.request`. A missing or revoked session (no token, HTTP 401) is reloaded once from `$GARTH_HOME` (default `~/.garth`, else `GARMIN_EMAIL` / `GARMIN_PASSWORD`) and the call retried; HTTP errors become `GarminApiError` with `status_code` and `body`. Tests patch `garmin_workouts_mcp.garmin_client.garth.<function>`. The `garmin_status` tool reports whether the session works.
 
 ### Two workout pipelines
 

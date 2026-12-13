@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from . import garmin_client
 from .strength_workout import (
     _load_exercise_pairs,
     _resolve_exercise_csv_path,
@@ -204,15 +205,11 @@ def add_exercises_to_csv(
 
 
 def _garth_get(path: str) -> Any:
-    import garth
-
-    garth.resume(os.environ.get("GARTH_HOME", "~/.garth"))
-    return garth.client.request("GET", "connect", path, api=True)
+    """GET a file from connect.garmin.com with the garth session."""
+    return garmin_client.request("GET", "connect", path)
 
 
 def _run_probe(args: argparse.Namespace) -> int:
-    import garth
-
     csv_path = _resolve_exercise_csv_path(args.csv)
     catalog = _garth_get(CATALOG_PATH).json()
     excluded = set() if args.all_categories else DEFAULT_EXCLUDED_CATEGORIES
@@ -221,7 +218,7 @@ def _run_probe(args: argparse.Namespace) -> int:
     if not candidates:
         return 0
 
-    results = probe_exercises(candidates, connectapi_fn=garth.connectapi, batch_size=args.batch_size)
+    results = probe_exercises(candidates, connectapi_fn=garmin_client.connectapi, batch_size=args.batch_size)
     for pair, status in sorted(results.items()):
         print(f"{status:<10.70} {pair[0]}/{pair[1]}")
     kept = [pair for pair, status in results.items() if status == "kept"]
