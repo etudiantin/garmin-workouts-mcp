@@ -563,3 +563,24 @@ def test_simple_step_passes_percent_1rm():
     step = payload["workoutSegments"][0]["workoutSteps"][0]
     assert step["benchmarkPercentage"] == 75
     assert step["weightValue"] is None
+
+
+def _squat_workout(**step_extra):
+    step = build_strength_step("SQUAT", "SQUAT", reps=5, **step_extra)
+    return build_strength_workout_native(name="t", description=None, steps=[step])
+
+
+def test_remap_strength_exercises_updates_benchmark_key():
+    remapped, _ = remap_strength_exercises(
+        _squat_workout(percent_1rm=80), mapping={("SQUAT", "SQUAT"): "WEIGHTED_SQUAT"}
+    )
+    step = remapped["workoutSegments"][0]["workoutSteps"][0]
+    assert step["exerciseName"] == "WEIGHTED_SQUAT"
+    assert step["benchmarkKey"] == "WEIGHTED_SQUAT"
+
+
+def test_remap_strength_exercises_leaves_steps_without_benchmark_key():
+    remapped, _ = remap_strength_exercises(_squat_workout(), mapping={("SQUAT", "SQUAT"): "WEIGHTED_SQUAT"})
+    step = remapped["workoutSegments"][0]["workoutSteps"][0]
+    assert step["exerciseName"] == "WEIGHTED_SQUAT"
+    assert "benchmarkKey" not in step

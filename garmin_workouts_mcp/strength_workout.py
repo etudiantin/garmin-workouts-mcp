@@ -690,6 +690,8 @@ def remap_strength_exercises(
             continue
 
         step["exerciseName"] = remapped_exercise
+        if step.get("benchmarkKey"):
+            step["benchmarkKey"] = remapped_exercise
         applied_mappings[f"{category}/{exercise_name}"] = remapped_exercise
 
     return remapped_workout, applied_mappings
