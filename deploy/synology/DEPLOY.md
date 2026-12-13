@@ -170,7 +170,7 @@ tar archive over a plain SSH pipe (not `git pull` — see "Known Issues" below),
 place at `NAS_PATH` (only adds/overwrites tracked files — never touches `.env`, `garth/`,
 `logs/`, or `.git` on the NAS), ensures the `garth/` and `logs/` bind-mount directories exist,
 rebuilds and restarts the container, then prints the last 5 log lines. Reads `NAS_HOST`,
-`NAS_USER`, `NAS_PATH` from `.env`.
+`NAS_USER`, `NAS_PATH` and `NAS_PORT` (SSH port, default 22) from `.env`.
 
 If only `.env` or `docker-compose.yml` changed (no Python code), skip the rebuild:
 

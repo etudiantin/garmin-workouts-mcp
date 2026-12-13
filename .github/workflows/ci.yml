@@ -24,12 +24,15 @@ jobs:
       with:
         python-version: ${{ env.PYTHON_VERSION }}
 
-    - name: Install dependencies
+    # One resolution per job: installing the latest fastmcp then downgrading it leaves
+    # fastmcp 3 dependencies (logfire, opentelemetry) that break pytest.
+    - name: Install dependencies (latest)
+      if: matrix.dependencies == 'latest'
       run: pip install -r requirements.txt
 
-    - name: Pin the lowest supported versions
+    - name: Install dependencies (lowest supported versions)
       if: matrix.dependencies == 'lowest'
-      run: pip install "fastmcp==2.14.7" "garth==0.5.21"
+      run: pip install -r requirements.txt "fastmcp==2.14.7" "garth==0.5.21"
 
     - name: Show resolved versions
       run: pip list | grep -iE "^(fastmcp|garth) "

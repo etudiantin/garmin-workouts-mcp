@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: bash deploy/synology/update.sh [--no-rebuild]
-# Loads NAS_HOST, NAS_USER, NAS_PATH from deploy/synology/.env
+# Loads NAS_HOST, NAS_USER, NAS_PATH (and optional NAS_PORT, default 22) from deploy/synology/.env
 #
 # This NAS has no `git` binary and no SFTP subsystem (scp/rsync fail with
 # "subsystem request failed"). So instead of `git pull` + `scp`, this script:
@@ -16,6 +16,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 source "${SCRIPT_DIR}/.env"
+SSH_PORT="${NAS_PORT:-22}"
 
 REBUILD=true
 if [[ "${1:-}" == "--no-rebuild" ]]; then
@@ -31,27 +32,27 @@ git -C "${REPO_ROOT}" archive --format=tar HEAD -o "${ARCHIVE}"
 trap 'rm -f "${ARCHIVE}"' EXIT
 
 echo "→ Streaming archive to NAS (${NAS_HOST})..."
-cat "${ARCHIVE}" | ssh "${NAS_USER}@${NAS_HOST}" "cat > /tmp/garmin-workouts-mcp-deploy.tar"
+cat "${ARCHIVE}" | ssh -p "${SSH_PORT}" "${NAS_USER}@${NAS_HOST}" "cat > /tmp/garmin-workouts-mcp-deploy.tar"
 
 echo "→ Extracting on NAS..."
-ssh "${NAS_USER}@${NAS_HOST}" \
+ssh -p "${SSH_PORT}" "${NAS_USER}@${NAS_HOST}" \
   "cd ${NAS_PATH} && tar -xf /tmp/garmin-workouts-mcp-deploy.tar && rm -f /tmp/garmin-workouts-mcp-deploy.tar"
 
 echo "→ Ensuring persistent volume directories exist (Synology Docker won't auto-create bind mounts)..."
-ssh "${NAS_USER}@${NAS_HOST}" \
+ssh -p "${SSH_PORT}" "${NAS_USER}@${NAS_HOST}" \
   "mkdir -p ${NAS_PATH}/deploy/synology/garth ${NAS_PATH}/deploy/synology/logs"
 
 if [[ "$REBUILD" == true ]]; then
   echo "→ Rebuilding and restarting container..."
-  ssh "${NAS_USER}@${NAS_HOST}" \
+  ssh -p "${SSH_PORT}" "${NAS_USER}@${NAS_HOST}" \
     "cd ${NAS_PATH} && /usr/local/bin/docker compose -f deploy/synology/docker-compose.yml up -d --build"
 else
   echo "→ Restarting container (no rebuild)..."
-  ssh "${NAS_USER}@${NAS_HOST}" \
+  ssh -p "${SSH_PORT}" "${NAS_USER}@${NAS_HOST}" \
     "cd ${NAS_PATH} && /usr/local/bin/docker compose -f deploy/synology/docker-compose.yml up -d"
 fi
 
 echo "→ Checking container status..."
-ssh "${NAS_USER}@${NAS_HOST}" "/usr/local/bin/docker logs garmin-workouts-mcp-fork --tail 5 2>&1"
+ssh -p "${SSH_PORT}" "${NAS_USER}@${NAS_HOST}" "/usr/local/bin/docker logs garmin-workouts-mcp-fork --tail 5 2>&1"
 
 echo "✓ Done."
