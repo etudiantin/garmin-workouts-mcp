@@ -125,6 +125,31 @@ def find_dropped_exercises(sent_workout: dict[str, Any], stored_workout: dict[st
     return dropped
 
 
+def find_dropped_percentages(sent_workout: dict[str, Any], stored_workout: dict[str, Any]) -> list[dict[str, Any]]:
+    """Compare the % of 1RM loads sent to Garmin with the ones it stored.
+
+    Executable steps are matched by position; values are compared as numbers (75.0 == 75).
+    """
+    dropped: list[dict[str, Any]] = []
+    sent_steps = list(_iter_strength_executable_steps(sent_workout))
+    stored_steps = list(_iter_strength_executable_steps(stored_workout))
+    for sent_step, stored_step in zip(sent_steps, stored_steps):
+        sent_percent = sent_step.get("benchmarkPercentage")
+        if sent_percent is None:
+            continue
+        stored_percent = stored_step.get("benchmarkPercentage")
+        if not isinstance(stored_percent, (int, float)) or stored_percent != sent_percent:
+            dropped.append(
+                {
+                    "stepOrder": stored_step.get("stepOrder", sent_step.get("stepOrder")),
+                    "exerciseName": sent_step.get("exerciseName"),
+                    "sentPercent1RM": sent_percent,
+                    "storedPercent1RM": stored_percent,
+                }
+            )
+    return dropped
+
+
 def _normalize_name_for_match(name: str) -> str:
     return name.strip().casefold()
 
@@ -411,7 +436,7 @@ def upload_strength_workout_payload(
         return _create_strength_workout(request_payload)
 
     def _verify_read_back(workout_id: str, sent_payload: dict[str, Any], response: dict[str, Any]) -> None:
-        """Read the saved workout back and report exercise names Garmin silently blanked."""
+        """Read the saved workout back and report exercise names or % of 1RM loads Garmin lost."""
         endpoint = GET_WORKOUT_ENDPOINT.format(workout_id=workout_id)
         try:
             stored = connectapi_fn(endpoint)
@@ -429,6 +454,14 @@ def upload_strength_workout_payload(
                 "Garmin stored workout %s without these exercise names (unknown to the write API): %s",
                 workout_id,
                 dropped,
+            )
+        dropped_percentages = find_dropped_percentages(sent_payload, stored)
+        if dropped_percentages:
+            response["droppedPercent1RM"] = dropped_percentages
+            logger.error(
+                "Garmin stored workout %s without these %% of 1RM loads: %s",
+                workout_id,
+                dropped_percentages,
             )
 
     def _finish(workout_id: str, sent_payload: dict[str, Any], **extra: Any) -> dict[str, Any]:
