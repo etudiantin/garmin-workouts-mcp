@@ -1,8 +1,7 @@
 # Deployment Guide — garmin-workouts-mcp on Synology
 
 Deploys the MCP server as a Docker container on a Synology NAS, exposed over HTTPS
-with Bearer token authentication. See `securisation-mcp-garmin.md` for the full
-security architecture.
+with Bearer token authentication (see "Security notes" below).
 
 ---
 
@@ -234,6 +233,27 @@ ssh ${NAS_USER}@${NAS_HOST} "/usr/local/bin/docker logs garmin-workouts-mcp-fork
 
 ---
 
+## Security notes
+
+- `start.py` refuses every request unless it carries the token, either as
+  `Authorization: Bearer <API_TOKEN>` or as `?token=<API_TOKEN>`; the comparison is
+  constant-time. Without `API_TOKEN` the server answers 500 to everything.
+- The query-string form exists because Claude.ai connectors cannot send custom headers. Its
+  drawback: the token appears in the reverse proxy's access logs and in the client's saved
+  URL. Treat both as secret, and rotate the token (see above) if either leaks.
+- `.dockerignore` keeps `.env`, `garth/`, `data/` and `logs/` out of the image: they reach the
+  container only through the volumes declared in `docker-compose.yml`.
+- 2FA accounts: prefer garth tokens in `garth/` over `GARMIN_EMAIL` / `GARMIN_PASSWORD`.
+
+## Notes
+
+- Garmin may keep a deleted workout readable by its ID for a while, even though it is no
+  longer listed.
+- Exercise validation uses the `garmin_exercises_keys_en_fr.csv` packaged with the code: no
+  extra file or variable is needed. `GARMIN_STRENGTH_EXERCISES_CSV` only overrides it.
+
+---
+
 ## Known Issues
 
 These were discovered while deploying the payload-logging feature (2026-07-05) and are specific
@@ -261,14 +281,14 @@ to this NAS's environment, not to the application code:
 ```
 deploy/synology/
 ├── DEPLOY.md            ← this guide
-├── Dockerfile           ← builds the image (python:3.12-slim, exposes 8001)
-├── docker-compose.yml   ← service definition (loads .env for API_TOKEN, mounts garth/ and logs/)
+├── Dockerfile           ← builds the image (python:3.13-slim, exposes 8001; see /.dockerignore)
+├── docker-compose.yml   ← service definition (loads .env for API_TOKEN, mounts garth/, data/ and logs/)
 ├── update.sh            ← push + tar-over-SSH deploy + rebuild (see "Known Issues")
 ├── start.py             ← FastMCP HTTP server + BearerAuthMiddleware
 ├── .env                 ← instance-specific secrets (NOT committed)
 ├── .env.example         ← template for .env
 ├── garth/               ← garth OAuth tokens (volume mount, NOT committed)
-├── logs/                ← strength workout payload corpus (volume mount, NOT committed,
-│                           append-only — see GARMIN_STRENGTH_PAYLOAD_LOG_DIR in README)
-└── securisation-mcp-garmin.md  ← security architecture reference
+├── data/                ← coach.db training log (volume mount, NOT committed)
+└── logs/                ← strength workout payload corpus (volume mount, NOT committed,
+                            append-only — see GARMIN_STRENGTH_PAYLOAD_LOG_DIR in README)
 ```
